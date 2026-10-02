@@ -448,9 +448,11 @@ function tileRates() {
   let k = 0;
   const wrap = h("div", { class: "rates", style: { gridTemplateColumns: `repeat(${nb}, minmax(0, 1fr))` } }, bins.map((b) =>
     h("div", { class: "rcol" }, b.sort((x, y) => x.rate - y.rate).map((m) => {
-      const file = m.kind !== "会派" ? PHOTOS?.photos[photoKey(m.name)] : null;
-      const a = h("a", { class: "rdot drop" + (m.kind === "会派" ? " group" : ""), href: hrefM(m), "aria-label": `${m.disp} 使った割合 ${pct(m.rate, 0)}`, style: { animationDelay: k++ * 30 + "ms" } },
-        file ? h("img", { src: PHOTOS.base + file, alt: "", decoding: "async" }) : h("span", { "aria-hidden": "true" }, m.name.trim().charAt(0)));
+      // 丸の中は、顔がまんなかに来るように作った正方形の画像（scripts/photos.py）。縦長の元画像は使わない
+      const file = m.kind !== "会派" ? PHOTOS?.squares?.[photoKey(m.name)] : null;
+      const a = h("a", { class: "rdot drop" + (m.kind === "会派" ? " group" : "") + (file ? " photo" : ""), href: hrefM(m), "aria-label": `${m.disp} 使った割合 ${pct(m.rate, 0)}`,
+        style: { animationDelay: k++ * 30 + "ms", backgroundImage: file ? `url("${PHOTOS.squareBase + file}")` : null } },
+        file ? null : h("span", { "aria-hidden": "true" }, m.name.trim().charAt(0)));
       tip(a, () => [h("div", { class: "tt-head" }, m.disp), h("b", {}, pct(m.rate)), `支出 ${yen(m.total)} ／ 交付 ${yen(m.income)}`]);
       return a;
     }))));
