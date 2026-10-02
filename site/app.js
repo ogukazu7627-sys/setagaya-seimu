@@ -654,7 +654,8 @@ function originLinks(m, e) {
     const [fi, p0, p1, kind] = rc, f = m.files.receipts[fi];
     const title = kind === 1 ? "この金額が印字されている領収書のページを開く"
       : kind === 2 ? "按分する前の金額（領収書の金額 × 割合 ＝ 帳簿の金額）が印字されているページを開く"
-      : "前後の領収書から推定したページを開く（手書きの領収書などは推定になります）";
+      : kind === 3 ? "この領収書等No.が書かれているページを開く（金額は手書きなどで読み取れていません）"
+      : "前後の領収書や日付から推定したページを開く（手書きの領収書などは推定になります）";
     out.push(h("a", { href: docUrl(m, f.file, p0), target: "_blank", rel: "noopener", title },
       `領収書 p.${p0}${kind === 0 ? (p1 > p0 ? `〜${p1}` : "付近") : ""}`, m.files.receipts.length > 1 ? `（${fi + 1}）` : "", kind === 2 ? h("small", {}, "按分前の金額") : null));
   } else if (e[E.NO]) {
@@ -912,9 +913,10 @@ function viewMember(key, params = new URLSearchParams()) {
       h("select", { "aria-label": "並びかえ", onchange: (e) => { fsort = e.target.value; drawLedger(); } }, h("option", { value: "date" }, "帳簿の順"), h("option", { value: "amount" }, "金額が大きい順"))),
     chips, banner, sumLine, tableBox,
     h("p", { class: "src" }, "右端の「帳簿 p.◯」は、会計帳簿PDFのそのページを開きます。",
-      rm ? [`「領収書 p.◯」は、領収書に印字された金額を読み取り、帳簿の金額と突き合わせて割り出したページです（番号つきの${nf.format(rm.numbered)}件のうち、金額が一致 ${nf.format(rm.matched)}件、按分前の金額で一致 ${nf.format(rm.ratio)}件）。`,
-          rm.reliable ? "見つからなかった行は、前後の領収書から推定したページ（「付近」「〜」）を示しています。" : "この人の領収書は綴じ方の規則を確かめられなかったため、金額で特定できた行だけにページを示し、ほかは領収書PDFの先頭から開きます。",
-          "同じ金額の領収書が複数ある場合は、別の領収書のページが開くことがあります。"]
+      rm ? [`「領収書 p.◯」は、領収書に印字された金額と日付${rm.byLabel ? "、領収書に書かれた番号" : ""}を読み取り、帳簿と突き合わせて割り出したページです（番号つきの${nf.format(rm.numbered)}件のうち、金額が一致 ${nf.format(rm.matched)}件、按分前の金額で一致 ${nf.format(rm.ratio)}件${rm.label ? `、番号で一致 ${nf.format(rm.label)}件` : ""}）。`,
+          rm.reliable ? "裏づけが足りない行は、前後の領収書や日付から推定したページ（「付近」「〜」）を示すか、領収書PDFを先頭から開きます。"
+            : "この人の領収書は番号順に綴じられていないため、金額と日付の両方が合うなど、行ごとに確かめられたものだけにページを示し、ほかは領収書PDFを先頭から開きます。",
+          "同じ日に同じ金額の領収書が複数ある場合は、別の領収書のページが開くことがあります。"]
         : m.files.receipts.length ? "この年度は領収書のページを割り出していないため、領収書PDFは先頭から開きます。「No.」（領収書等No.）を手がかりに探してください。" : "",
       "ブラウザによっては、PDFが先頭ページから開くことがあります。")));
 
@@ -1345,12 +1347,14 @@ function viewAbout() {
       h("ul", {},
         h("li", {}, "明細の1行ごとに、会計帳簿PDFの該当ページを開けます（すべての年度）。"),
         YEARS.some((y) => Y[y.year].M.some((m) => m.files.receiptMap))
-          ? h("li", {}, `${YEARS.filter((y) => Y[y.year].M.some((m) => m.files.receiptMap)).map((y) => y.label).join("・")}は、領収書PDFのページも割り出しています。領収書の番号は手書きで機械では読みにくいため、領収書に印字された金額を読み取り、会計帳簿の「領収書等No.」の順番と突き合わせる方法を取りました。`,
-            (() => { const ms = YEARS.flatMap((y) => Y[y.year].M.filter((m) => m.files.receiptMap)); const sum = (k) => ms.reduce((n, m) => n + m.files.receiptMap[k], 0);
-              return `番号つきの明細${nf.format(sum("numbered"))}件のうち、金額が一致したページが見つかったのは${nf.format(sum("matched"))}件、按分前の金額（領収書の金額×割合）で一致したのは${nf.format(sum("ratio"))}件です。`; })(),
-            "領収書の綴じ方は人によって違い、全体が番号順の人と、支出項目ごとにまとめた中が番号順の人がいます。",
-            `この規則を確かめられた${YEARS.flatMap((y) => Y[y.year].M.filter((m) => m.files.receiptMap?.reliable)).length}件の報告では、見つからなかった行も前後から推定したページを示しています。確かめられなかった報告では、金額で特定できた行だけにページを示しています。`,
-            "同じ金額の領収書が複数ある場合は、別の領収書のページが開くことがあります。") : null,
+          ? [h("li", {}, `${YEARS.filter((y) => Y[y.year].M.some((m) => m.files.receiptMap)).map((y) => y.label).join("・")}は、領収書PDFのページも割り出しています。領収書に印字された金額と日付を読み取り、帳簿の金額・日付と突き合わせる方法です。`,
+            (() => { const ms = YEARS.flatMap((y) => Y[y.year].M.filter((m) => m.files.receiptMap)); const sum = (k) => ms.reduce((n, m) => n + (m.files.receiptMap[k] || 0), 0);
+              return `番号つきの明細${nf.format(sum("numbered"))}件のうち、金額が一致したページが見つかったのは${nf.format(sum("matched"))}件、按分前の金額（領収書の金額×割合）で一致したのは${nf.format(sum("ratio"))}件、領収書に書かれた番号で見つかったのは${nf.format(sum("label"))}件です。`; })()),
+            h("li", {}, "まず「金額と日付の両方が、同じ領収書の中で合うページが1つだけ」の行を確定します。残りの行は、番号順に綴じられている綴りに限り、確定した行の並びを手がかりに対応づけます。そのうえで、裏づけ（日付、番号、ほかのページにない金額、前後の行にはさまれている）がある行だけにページを示します。"),
+            h("li", {}, "毎月同じ金額が出る支出（新聞代、通信費、サブスクリプションなど）は、別の月の明細にも同じ金額が載っていることがあるため、金額が合うだけではページを示しません。"),
+            h("li", {}, `領収書の番号がはっきり書かれていて機械でも読める綴り（${YEARS.flatMap((y) => Y[y.year].M.filter((m) => m.files.receiptMap?.byLabel)).length}件の報告）では、番号も手がかりにしています。番号の順にページが並び、金額と日付で確定した行とも合っていることを確かめられた場合に限ります（ページに印字された画像の通し番号を、領収書の番号と取り違えないため）。`),
+            h("li", {}, `番号順に綴じられていない綴り（${YEARS.flatMap((y) => Y[y.year].M.filter((m) => m.files.receiptMap && !m.files.receiptMap.reliable)).length}件の報告）では、行ごとに確かめられたものだけにページを示しています。`),
+            h("li", {}, "裏づけが足りない行は、前後の領収書や日付から推定したページ（「付近」「〜」）を示すか、領収書PDFを先頭から開きます。同じ日に同じ金額の領収書が複数ある場合は、別の領収書のページが開くことがあります。")] : null,
         YEARS.every((y) => Y[y.year].M.some((m) => m.files.receiptMap)) ? null
           : h("li", {}, "それ以外の年度は、領収書PDFが先頭から開きます。「領収書等No.」を手がかりに探してください。")),
       ROSTER ? [h("h2", { id: "roster" }, "会派と所属議員について"),
