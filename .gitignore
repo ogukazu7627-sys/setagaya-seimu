@@ -1,0 +1,9 @@
+.build/
+data/*/raw/pdf/
+data/*/ocr-*/
+__pycache__/
+data/*/raw/receipts/
+.vercel/
+.env
+.env.*
+.DS_Store

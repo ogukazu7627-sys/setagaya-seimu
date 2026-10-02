@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>せたがや 政務活動費まる見え</title>
+<meta name="description" content="世田谷区議会の政務活動費（令和5〜7年度）を、区が公開している収支報告書と会計帳簿から1件ずつ見られるようにした非公式の可視化サイトです。">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#app">本文へスキップ</a>
+
+<header class="site-header">
+  <a class="brand" href="#/" aria-label="せたがや 政務活動費まる見え ホーム">
+    <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+      <rect x="7" y="4" width="20" height="28" rx="3" class="fill-surface stroke-ink"/>
+      <path d="M12 12h10M12 17h10M12 22h6" class="stroke-ink"/>
+      <circle cx="26" cy="26" r="7" class="fill-accent stroke-ink"/>
+      <path d="M31 31l5 5" class="stroke-ink" stroke-width="3"/>
+    </svg>
+    <span class="brand-text"><span class="brand-small">せたがや</span><span class="brand-main">政務活動費まる見え</span></span>
+  </a>
+  <div class="year-switch" id="yearSwitch" role="group" aria-label="年度の切りかえ" hidden></div>
+  <nav class="site-nav" aria-label="メインメニュー">
+    <a href="#/" data-nav="home">ホーム</a>
+    <a href="#/people" data-nav="people">人でさがす</a>
+    <a href="#/find" data-nav="find">使いみちでさがす</a>
+    <a href="#/compare" data-nav="compare">くらべる</a>
+    <a href="#/trend" data-nav="trend">うつりかわり</a>
+    <a href="#/about" data-nav="about">このサイトについて</a>
+  </nav>
+</header>
+
+<main id="app" tabindex="-1">
+  <p class="loading">データを読み込んでいます…</p>
+</main>
+
+<footer class="site-footer">
+  <p><strong>非公式サイトです。</strong>世田谷区・世田谷区議会が運営するものではありません。</p>
+  <p>金額や内容は、区が公開しているPDFを機械で読み取って作成しています。正確な内容は必ず
+    <a href="https://www.city.setagaya.lg.jp/02030/9879.html" target="_blank" rel="noopener">世田谷区議会の公開ページ</a>の原本でご確認ください。</p>
+  <p class="muted">政務活動費は、政治資金（政治資金収支報告書）とは別の制度です。</p>
+</footer>
+
+<div id="tooltip" class="tooltip" role="status" aria-live="polite" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
