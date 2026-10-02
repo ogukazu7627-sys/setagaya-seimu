@@ -1328,7 +1328,7 @@ def export(summary):
                 "ledgerPages": m["ledger"]["pages"],
                 "receipts": [dict(r, bytes=sizes.get(r["file"]), **({"pages": rc_stat["pages"][k]} if rc_stat else {}))
                              for k, r in enumerate(m["files"]["receipts"])],
-                **({"receiptMap": {k: rc_stat[k] for k in ("matched", "ratio", "numbered", "uniqueOk", "uniqueAll", "reliable", "order")}} if rc_stat else {}),
+                **({"receiptMap": {k: rc_stat[k] for k in ("matched", "ratio", "label", "estimated", "numbered", "pinned", "reliable", "order", "byLabel")}} if rc_stat else {}),
             },
             "check": {
                 "status": chk["status"], "diff": {str(CATS.index(k)): v for k, v in chk["categoryDiff"].items()},
