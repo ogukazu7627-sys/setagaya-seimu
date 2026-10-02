@@ -131,6 +131,15 @@ const io = new IntersectionObserver((ents) => {
     requestAnimationFrame(step);
   }
 }, { threshold: 0.3 });
+/** グラフの動き（のびる・落ちてくる）を、その枠が画面に入るまで待たせる。CSS の .await / .seen と組で使う */
+const seenIo = new IntersectionObserver((ents) => {
+  for (const en of ents) if (en.isIntersecting) { seenIo.unobserve(en.target); en.target.classList.add("seen"); }
+}, { threshold: 0.25 });
+function whenSeen(el) {
+  el.classList.add("await");
+  queueMicrotask(() => seenIo.observe(el));
+  return el;
+}
 function countUp(to, fmt = (n) => nf.format(Math.round(n))) {
   const el = h("span", { "data-to": to }, fmt(to));
   el._fmt = fmt;
@@ -147,6 +156,7 @@ const UI = { people: { q: "", sort: "spent" } }; // 画面を行き来しても�
 // WAS: 欄の外の文字を除いた行の、元の読み [メモ欄, 内容欄, 領収書等No.]
 const E = { DATE: 0, KIND: 1, CAT: 2, AMT: 3, TEXT: 4, THEME: 5, NO: 6, PAGE: 7, FLAGS: 8, RAW: 9, RC: 10, WAS: 11 };
 
+const giin = (name) => name + "議員";
 function prepare(data) {
   const D = data, M = data.members, months = data.meta.months, gm = data.meta.grantMonths;
   const S = {
@@ -156,6 +166,8 @@ function prepare(data) {
   };
   for (const m of M) {
     m.year = data.meta.year;
+    m.disp = m.kind === "会派" ? m.name : giin(m.name);
+    if (m.kind !== "会派") m.search = [...m.search, norm(m.disp)]; // 「〇〇議員」と入れても見つかるように
     S.income += m.income; S.spent += m.total; S.remainder += m.remainder; S.headcount += m.headcount;
     if (m.total > m.income) { S.over += m.total - m.income; S.overCount++; }
     m.per = m.total / m.headcount;
@@ -194,14 +206,14 @@ function attachRoster(roster) {
     if (!g) continue;
     m.group = g.name;
     if (m.kind === "会派") m.rosterMembers = g.members;
-    m.search = [...m.search, norm(g.name), ...(m.kind === "会派" ? g.members.map(norm) : [])];
+    m.search = [...m.search, norm(g.name), ...(m.kind === "会派" ? g.members.flatMap((n) => [norm(n), norm(giin(n))]) : [])];
   }
 }
 /** 顔写真（scripts/photos.py が作る data/photos.json）。名前から空白を取ったものがキー */
 let PHOTOS = null;
 const photoKey = (name) => name.normalize("NFKC").replace(/\s+/g, "");
 /** 写真の枠。写真がない人は、同じ枠に名前の1文字目を入れる */
-function face(name, { small = false, alt = `${name}の顔写真` } = {}) {
+function face(name, { small = false, alt = `${giin(name)}の顔写真` } = {}) {
   const file = PHOTOS?.photos[photoKey(name)];
   return h("span", { class: "face" + (small ? " sm" : "") + (file ? "" : " none") },
     file ? h("img", { src: PHOTOS.base + file, alt, loading: "lazy", decoding: "async" }) : h("span", { "aria-hidden": "true" }, name.trim().charAt(0)));
@@ -353,8 +365,8 @@ function searchBox() {
     fill(box, );
     if (!q) { box.hidden = true; return; }
     for (const m of hits) {
-      const via = m.rosterMembers?.find((n) => norm(n).includes(norm(q)));
-      box.append(h("a", { href: hrefM(m) }, h("span", {}, m.name), h("small", {}, via ? `${via} さんが所属・会派でまとめて報告` : m.kind + "・支出 " + bigText(m.total))));
+      const via = m.rosterMembers?.find((n) => norm(giin(n)).includes(norm(q)));
+      box.append(h("a", { href: hrefM(m) }, h("span", {}, m.disp), h("small", {}, via ? `${giin(via)}が所属・会派でまとめて報告` : (m.kind === "会派" ? "会派・" : "") + "支出 " + bigText(m.total))));
     }
     box.append(h("a", { href: hrefFind({ q }) }, h("span", {}, `「${q}」を明細からさがす`), h("small", {}, "全 " + nf.format(S.expenses.length) + " 件から")));
     box.hidden = false;
@@ -376,7 +388,7 @@ function hero() {
   const goWord = (w) => go(hrefFind({ q: w }));
   return h("section", { class: "hero" }, h("div", { class: "wrap hero-in" },
     h("div", {},
-      h("span", { class: "eyebrow" }, `世田谷区議会｜${D.meta.fiscalYear}（${D.meta.period}）`),
+      h("span", { class: "eyebrow" }, `${D.meta.fiscalYear}（${D.meta.period}）`),
       h("h1", {}, "区議会議員の", h("br"), h("span", { class: "mark" }, "政務活動費"), "、", h("br"), "何に使われた？"),
       searchBox(),
       h("div", { class: "hero-tags" }, "たとえば", ["タクシー", "新聞", "印刷", "携帯"].map((w) => h("button", { type: "button", onclick: () => goWord(w) }, w)))),
@@ -423,39 +435,31 @@ function tileTop() {
 }
 
 function tileMonths() {
-  return h("div", { class: "card tile w6" },
+  return whenSeen(h("div", { class: "card tile w6" },
     qHead("いつ多く使われた？", "月別の支出額（会計帳簿の日付による）"),
-    monthColumns(S.monthly), catLegend(S.cat), monthTable(S.monthly));
+    monthColumns(S.monthly), catLegend(S.cat), monthTable(S.monthly)));
 }
 
 function tileRates() {
-  // 使った割合ごとに報告を並べる（1つの点 = 1つの報告）
+  // 使った割合ごとに報告を並べる（1つの丸 = 1つの報告）。丸は顔写真、会派は名前の1文字目
   const binW = 0.1, nb = 12;
   const bins = Array.from({ length: nb }, () => []);
   for (const m of M) bins[Math.min(nb - 1, Math.floor(m.rate / binW + 1e-9))].push(m);
-  const maxN = Math.max(...bins.map((b) => b.length));
-  const wrap = h("div", { style: { display: "grid", gridTemplateColumns: `repeat(${nb}, minmax(0, 1fr))`, alignItems: "end", gap: "2px", minHeight: maxN * 18 + "px", borderBottom: "1px solid var(--axis)", paddingBottom: "4px" } });
-  bins.forEach((b) => {
-    const col = h("div", { style: { display: "flex", flexDirection: "column-reverse", alignItems: "center", gap: "4px" } });
-    b.sort((x, y) => x.rate - y.rate).forEach((m) => {
-      const a = h("a", { href: hrefM(m), "aria-label": `${m.name} 使った割合 ${pct(m.rate, 0)}`, style: { width: "24px", height: "14px", display: "grid", placeItems: "center" } },
-        h("i", { style: { width: "12px", height: "12px", borderRadius: "50%", background: "var(--seq)", display: "block", boxShadow: "0 0 0 2px var(--surface)" } }));
-      tip(a, () => [h("div", { class: "tt-head" }, m.name), h("b", {}, pct(m.rate)), `支出 ${yen(m.total)} ／ 交付 ${yen(m.income)}`]);
-      col.append(a);
-    });
-    wrap.append(col);
-  });
-  const rates = M.map((m) => m.rate).sort((a, b) => a - b), mid = rates[Math.floor(rates.length / 2)];
-  const most = M.filter((m) => m.rate >= 0.9).length;
-  return h("div", { class: "card tile w6" },
-    qHead("みんな、どのくらい使ってる？", "交付された額のうち、支出した割合（1つの点＝1つの報告）"),
-    h("div", { class: "row", style: { gap: "28px" } },
-      h("div", {}, h("div", { class: "tile-note" }, "まんなかの値（中央値）"), h("div", { class: "big mid num" }, countUp(mid * 100, (n) => String(Math.round(n))), h("small", {}, "%"))),
-      h("div", {}, h("div", { class: "tile-note" }, "9割以上を使った報告"), h("div", { class: "big mid num" }, countUp(most), h("small", {}, `／${M.length}件`)))),
-    h("div", {}, wrap, h("div", { style: { display: "grid", gridTemplateColumns: `repeat(${nb}, minmax(0, 1fr))`, fontSize: "11px", color: "var(--muted)", marginTop: "4px" }, "aria-hidden": "true" },
-      Array.from({ length: nb }, (_, i) => h("span", { style: { textAlign: "left" } }, i % 2 === 0 ? i * 10 + "%" : "")))),
-    h("p", { class: "tile-note" }, "点にカーソルを合わせると名前が出ます。クリックするとその人のページへ。割合が高い・低いこと自体は、良し悪しを意味しません。"),
-    tableView(["名前", "支出額", "交付額", "割合"], [...M].sort((a, b) => b.rate - a.rate).map((m) => [m.name, yen(m.total), yen(m.income), pct(m.rate)])));
+  let k = 0;
+  const wrap = h("div", { class: "rates", style: { gridTemplateColumns: `repeat(${nb}, minmax(0, 1fr))` } }, bins.map((b) =>
+    h("div", { class: "rcol" }, b.sort((x, y) => x.rate - y.rate).map((m) => {
+      const file = m.kind !== "会派" ? PHOTOS?.photos[photoKey(m.name)] : null;
+      const a = h("a", { class: "rdot drop" + (m.kind === "会派" ? " group" : ""), href: hrefM(m), "aria-label": `${m.disp} 使った割合 ${pct(m.rate, 0)}`, style: { animationDelay: k++ * 30 + "ms" } },
+        file ? h("img", { src: PHOTOS.base + file, alt: "", decoding: "async" }) : h("span", { "aria-hidden": "true" }, m.name.trim().charAt(0)));
+      tip(a, () => [h("div", { class: "tt-head" }, m.disp), h("b", {}, pct(m.rate)), `支出 ${yen(m.total)} ／ 交付 ${yen(m.income)}`]);
+      return a;
+    }))));
+  return whenSeen(h("div", { class: "card tile w6" },
+    qHead("みんな、どのくらい使ってる？", "交付された額のうち、支出した割合（1つの丸＝1つの報告）"),
+    h("div", {}, wrap, h("div", { class: "rates-x", style: { gridTemplateColumns: `repeat(${nb}, minmax(0, 1fr))` }, "aria-hidden": "true" },
+      Array.from({ length: nb }, (_, i) => h("span", {}, i % 2 === 0 ? i * 10 + "%" : "")))),
+    h("p", { class: "tile-note" }, "丸にカーソルを合わせると名前が出ます。クリックするとその人のページへ。黄色い丸は会派です。割合が高い・低いこと自体は、良し悪しを意味しません。"),
+    tableView(["名前", "支出額", "交付額", "割合"], [...M].sort((a, b) => b.rate - a.rate).map((m) => [m.disp, yen(m.total), yen(m.income), pct(m.rate)]))));
 }
 
 function peopleSection() {
@@ -494,11 +498,11 @@ function personCard(m, st = UI.people) {
   const amounts = m.cats.map((c) => c.amount);
   const perMode = st.sort !== "official" && m.headcount > 1; // 並べる基準と、目に入る数字をそろえる
   const k = norm(st.q);
-  const via = k && !norm(m.name).includes(k) ? m.rosterMembers?.find((n) => norm(n).includes(k)) : null;
+  const via = k && !norm(m.name).includes(k) ? m.rosterMembers?.find((n) => norm(giin(n)).includes(k)) : null;
   const main = st.sort === "rest" ? m.remainder / m.headcount : perMode ? m.per : m.total;
   return h("a", { class: "person", href: hrefM(m) },
-    h("div", { class: "row between" }, h("span", { class: "nm" }, m.name), h("span", { class: "chip" }, m.kind === "会派" ? `会派・${m.headcount}人` : "議員")),
-    via ? h("div", { class: "via" }, `${via} さんが所属`) : m.group && m.kind !== "会派" ? h("div", { class: "via muted" }, m.group) : null,
+    h("div", { class: "row between" }, h("span", { class: "nm" }, m.disp), m.kind === "会派" ? h("span", { class: "chip" }, `会派・${m.headcount}人`) : null),
+    via ? h("div", { class: "via" }, `${giin(via)}が所属`) : m.group && m.kind !== "会派" ? h("div", { class: "via muted" }, m.group) : null,
     h("div", { class: "amt num" }, yen(main), h("small", {}, st.sort === "rest" ? (m.headcount > 1 ? "1人あたり残余" : "残余") : perMode ? "1人あたり支出" : "支出"),
       m.headcount > 1 ? h("small", { style: { display: "block", margin: "4px 0 0" } }, perMode || st.sort === "rest" ? `会派全体の支出 ${yen(m.total)}` : `1人あたり ${yen(m.per)}`) : null),
     m.total > 0 ? segBar(catParts(amounts), { thin: true, animate: false }) : h("div", { class: "seg-bar thin" }, h("div", { class: "seg", style: { flex: "1", background: "var(--c-rest)" } })),
@@ -663,7 +667,7 @@ function ledgerTable(rows, { showWho = false, showYear = false, q = "", step = 1
       const income = e[E.KIND] === 1, c = e[E.CAT], text = e[E.TEXT] || "";
       return h("tr", { class: (income ? "in" : "") + (focus === e ? " focus" : ""), id: rowId(m, e) },
         h("td", { class: "d" }, fmtDate(e[E.DATE], e[E.FLAGS])),
-        showWho ? h("td", { class: "who" }, h("a", { href: hrefM(m, m.year, { ...carry, e: e.i }), title: "この人のページで、この支出を見る（しぼりこみはそのまま）" }, m.name), showYear ? h("span", { class: "ychip" }, yl(m.year).replace("年度", "")) : null) : null,
+        showWho ? h("td", { class: "who" }, h("a", { href: hrefM(m, m.year, { ...carry, e: e.i }), title: "この人のページで、この支出を見る（しぼりこみはそのまま）" }, m.disp), showYear ? h("span", { class: "ychip" }, yl(m.year).replace("年度", "")) : null) : null,
         h("td", { class: "c" }, income ? h("span", { class: "chip" }, "受入れ")
           : c >= 0 ? h("button", { class: "catbtn", type: "button", title: `${CATS[c].name}の決まりを見る`, onclick: () => catInfo(c) }, dot(c), CATS[c].name) : "—"),
         h("td", { class: "t" }, markText(text || "（内容は空欄か、読み取れていません）", q),
@@ -744,19 +748,19 @@ function viewMember(key, params = new URLSearchParams()) {
       `${yl(CUR)}の報告に「${key}」は見つかりませんでした。`, h("br"),
       others.length ? ["ほかの年度：", others.map((y) => [" ", h("a", { href: hrefM(byKey(y.year, key)) }, y.label)])] : h("a", { href: hrefHome() }, "ホームへもどる"))));
   }
-  document.title = `${m.name}｜せたがや 政務活動費まる見え`;
+  document.title = `${m.disp}｜せたがや 政務活動費まる見え`;
   const amounts = m.cats.map((c) => c.amount);
   const over = Math.max(0, m.total - m.income);
   const pdf = (label, file, page) => h("a", { href: docUrl(m, file, page), target: "_blank", rel: "noopener" }, label);
   const head = h("section", { class: "page-head", id: "m-top" }, h("div", { class: "wrap" },
-    h("p", { class: "crumb" }, h("a", { href: hrefHome() }, "ホーム"), " › ", h("a", { href: `#/${CUR}/people` }, "人でさがす"), " › ", m.name),
+    h("p", { class: "crumb" }, h("a", { href: hrefHome() }, "ホーム"), " › ", h("a", { href: `#/${CUR}/people` }, "人でさがす"), " › ", m.disp),
     h("div", { class: "m-id" }, m.kind === "会派" ? null : face(m.name),
-      h("div", {}, h("h1", {}, m.name),
-        h("div", { class: "sub" }, h("span", { class: "chip solid" }, m.kind === "会派" ? `会派（議員${m.headcount}人ぶん）` : "議員"),
+      h("div", {}, h("h1", {}, m.name, m.kind === "会派" ? null : h("span", { class: "hon" }, "議員")),
+        h("div", { class: "sub" }, m.kind === "会派" ? h("span", { class: "chip solid" }, `会派（議員${m.headcount}人ぶん）`) : null,
           m.kind !== "会派" && m.group ? h("span", { class: "chip", title: rosterNote() }, `会派：${m.group}`) : null,
           h("span", {}, `${D.meta.fiscalYear}（${D.meta.period}）`), m.submitted ? h("span", {}, `収支報告書の提出日 ${m.submitted.replace(/-/g, "/")}`) : null))),
     m.kind === "会派" ? h("div", { class: "roster" },
-      m.rosterMembers ? h("p", {}, h("strong", {}, "所属議員"), h("span", { class: "faces" }, m.rosterMembers.map((n) => h("span", { class: "face-name" }, face(n, { small: true, alt: "" }), n))), h("small", {}, `（${rosterNote()}。${yl(m.year)}の当時と同じとは限りません。${m.rosterMembers.length === m.headcount ? "人数は、交付額から求めた人数と合っています" : `交付額から求めた人数は${m.headcount}人で、名簿の人数とは違います`}）`)) : null,
+      m.rosterMembers ? h("p", {}, h("strong", {}, "所属議員"), h("span", { class: "faces" }, m.rosterMembers.map((n) => h("span", { class: "face-name" }, face(n, { small: true, alt: "" }), giin(n)))), h("small", {}, `（${rosterNote()}。${yl(m.year)}の当時と同じとは限りません。${m.rosterMembers.length === m.headcount ? "人数は、交付額から求めた人数と合っています" : `交付額から求めた人数は${m.headcount}人で、名簿の人数とは違います`}）`)) : null,
       h("p", {}, "この会派は政務活動費をまとめて受け取り、まとめて報告しています。", h("strong", {}, "議員ごとにいくら使ったかは、公開されている資料からは分かりません。"), "このページの金額は会派全体のもので、ほかの人とくらべるときは1人あたりに直しています。")) : null,
     h("div", { class: "quickdocs" }, h("span", {}, "原本PDF"), pdf("収支報告書", m.files.report), pdf("会計帳簿", m.files.ledger),
       m.files.receipts.map((r) => pdf(r.label.replace("その他の証拠書類", ""), r.file)),
@@ -837,7 +841,7 @@ function viewMember(key, params = new URLSearchParams()) {
     fill(banner, cond ? h("div", { class: "bubble flat from" }, h("span", {}, h("strong", {}, cond), " でしぼりこんでいます。"),
       h("button", { class: "btn small", type: "button", onclick: clearFilter }, "すべての明細を見る"),
       cameWith ? h("a", { class: "btn small", href: hrefFind({ q: fq, cat: typeof fcat === "number" ? fcat : null }) }, "ほかの人もふくめて見る") : null) : null);
-    table = ledgerTable(rows.map((e) => [m, e]), { q: fq, empty: h("div", { class: "empty" }, `${cond || "この条件"} にあてはまる明細は、${m.name}の${yl(m.year)}の帳簿にはありません。`, h("br"),
+    table = ledgerTable(rows.map((e) => [m, e]), { q: fq, empty: h("div", { class: "empty" }, `${cond || "この条件"} にあてはまる明細は、${m.disp}の${yl(m.year)}の帳簿にはありません。`, h("br"),
       h("button", { class: "btn small", type: "button", style: { marginTop: "10px" }, onclick: clearFilter }, "しぼりこみを解除")) });
     fill(tableBox, table);
   };
@@ -946,7 +950,7 @@ function viewFind(params) {
     min: params.get("min") || "", max: params.get("max") || "",
     sort: params.get("sort") || "amount", all: params.get("all") === "1",
   };
-  const out = h("div", { id: "find-results" }), emptyBox = h("div", {}), found = h("p", { class: "found", "aria-live": "polite" });
+  const out = h("div", { id: "find-results", "aria-live": "polite" }), emptyBox = h("div", {});
   // 条件を変えたら URL も書きかえ、ヘッダーの年度スイッチにも今の条件を引き継がせる
   const sync = () => { history.replaceState(null, "", hrefFind(st)); refreshChrome(); };
   const months = () => (st.all ? YEARS.flatMap((y) => Y[y.year].D.meta.months) : D.meta.months);
@@ -957,7 +961,7 @@ function viewFind(params) {
   const conds = () => [
     st.q && ["言葉「" + st.q + "」", () => { st.q = ""; input.value = ""; }],
     st.cat != null && ["項目：" + CATS[st.cat].name, () => { st.cat = null; paintChips(); desc(); }],
-    st.who && ["人：" + (M.find((m) => m.key === st.who)?.name || st.who), () => { st.who = ""; whoSel.value = ""; }],
+    st.who && ["人：" + (M.find((m) => m.key === st.who)?.disp || st.who), () => { st.who = ""; whoSel.value = ""; }],
     (st.from || st.to) && ["期間", () => { st.from = st.to = ""; fromSel.value = toSel.value = ""; }],
     (st.min || st.max) && ["金額", () => { st.min = st.max = ""; amtSel.value = ""; }],
   ].filter(Boolean);
@@ -972,8 +976,7 @@ function viewFind(params) {
     else rows = [...rows].sort((a, b) => (a[1][E.DATE] || "").localeCompare(b[1][E.DATE] || ""));
     const color = st.cat != null ? COLOR[st.cat] : "var(--seq)";
     const active = conds();
-    fill(found, h("b", { class: "num" }, nf.format(rows.length)), "件・合計 ", h("b", { class: "num" }, yen(total)),
-      rows.length ? h("button", { class: "linkish", type: "button", onclick: () => document.getElementById("find-list")?.scrollIntoView() }, "明細の一覧へ ↓") : null);
+    paintMore();
     // 人ごとの集計（年度をまとめるときは同じ人を合算）
     const by = new Map();
     for (const [m, e] of rows) {
@@ -1002,20 +1005,21 @@ function viewFind(params) {
     fill(out,
       h("p", { class: "summary-line" }, h("span", { class: "chip solid", style: { marginRight: "8px" } }, st.all ? `${YEARS.length}年ぶん` : yl(CUR)),
         h("b", { class: "num" }, nf.format(rows.length)), "件・合計 ", h("b", { class: "num" }, yen(total)),
-        h("span", { class: "muted", style: { fontWeight: 600, fontSize: "13px" } }, `（会計帳簿の集計。全体の ${pct(total / ledgerAll)}・${by.size}件の報告で計上）`)),
+        h("span", { class: "muted", style: { fontWeight: 600, fontSize: "13px" } }, `（会計帳簿の集計。全体の ${pct(total / ledgerAll)}・${by.size}件の報告で計上）`),
+        h("button", { class: "linkish sm", type: "button", onclick: () => document.getElementById("find-list")?.scrollIntoView() }, "明細の一覧へ ↓")),
       !active.length && ledgerAll !== reportAll ? h("p", { class: "src", style: { marginTop: 0 } }, `この合計は会計帳簿の明細を1件ずつ足したものです。収支報告書の合計（${yen(reportAll)}）とは ${nf.format(Math.abs(ledgerAll - reportAll))}円の差があります。`,
         h("a", { href: `#/${CUR}/about?s=accuracy` }, "差がある報告と理由")) : null,
       h("div", { class: "card stack-v", style: { margin: "14px 0 20px" } },
         qHead("だれの報告に多い？", `1人あたりの金額が大きい順${ranked.length > 12 ? "（上位12件）" : ""}${st.all ? "・" + YEARS.length + "年ぶんの合計" : ""}`),
         h("div", { class: "hbars", style: { gap: "9px" } }, top.map((v) => {
-          const row = h("div", { class: "hbar" }, h("div", { class: "name" }, h("a", { href: hrefM(v.m, st.all ? CUR : v.m.year, carry), title: `${v.m.name}のページで、この条件の明細を見る` }, v.m.name)),
+          const row = h("div", { class: "hbar" }, h("div", { class: "name" }, h("a", { href: hrefM(v.m, st.all ? CUR : v.m.year, carry), title: `${v.m.disp}のページで、この条件の明細を見る` }, v.m.disp)),
             h("div", { class: "track" }, h("div", { class: "fill grow", style: { width: (v.per / max) * 100 + "%", background: color } })),
             h("div", { class: "val num", style: { fontSize: "14px" } }, yen(v.per), h("small", {}, `${nf.format(v.n)}件${v.m.headcount > 1 ? "・1人あたり" : ""}`)));
-          tip(row.querySelector(".track"), () => [h("div", { class: "tt-head" }, v.m.name), h("b", {}, yen(v.sum)), `${nf.format(v.n)}件${v.m.headcount > 1 ? `・1人あたり ${yen(v.per)}` : ""}`]);
+          tip(row.querySelector(".track"), () => [h("div", { class: "tt-head" }, v.m.disp), h("b", {}, yen(v.sum)), `${nf.format(v.n)}件${v.m.headcount > 1 ? `・1人あたり ${yen(v.per)}` : ""}`]);
           return row;
         })),
         h("p", { class: "tile-note" }, "名前を押すと、その人のページで", h("strong", {}, "同じ言葉・項目にしぼった明細"), "が開きます。金額が多い・少ないこと自体は、良し悪しを意味しません。活動の仕方や、帳簿の書き方（まとめて書くか、細かく書くか）によっても変わります。"),
-        tableView(["名前", "件数", "金額", "1人あたり"], ranked.map((v) => [v.m.name, nf.format(v.n), yen(v.sum), yen(v.per)]), "全員ぶんを表で見る")),
+        tableView(["名前", "件数", "金額", "1人あたり"], ranked.map((v) => [v.m.disp, nf.format(v.n), yen(v.sum), yen(v.per)]), "全員ぶんを表で見る")),
       h("div", { id: "find-list" }, ledgerTable(rows, { showWho: true, showYear: st.all, q: st.q, carry })));
   };
   const input = h("input", { type: "search", value: st.q, placeholder: "内容でさがす（例：タクシー、新聞、ポスティング）", "aria-label": "内容でさがす",
@@ -1030,7 +1034,7 @@ function viewFind(params) {
   scope.append(scopeBtn(false, yl(CUR) + "だけ"), scopeBtn(true, `${YEARS.length}年ぶんまとめて`));
   // 人・期間・金額でさらにしぼる
   const whoSel = h("select", { "aria-label": "人でしぼりこむ", onchange: (e) => { st.who = e.target.value; sync(); draw(); } },
-    h("option", { value: "" }, "人：全員"), M.map((m) => h("option", { value: m.key, selected: st.who === m.key }, m.name)));
+    h("option", { value: "" }, "人：全員"), M.map((m) => h("option", { value: m.key, selected: st.who === m.key }, m.disp)));
   const fromSel = h("select", { "aria-label": "期間のはじめ", onchange: (e) => { st.from = e.target.value; sync(); draw(); } });
   const toSel = h("select", { "aria-label": "期間のおわり", onchange: (e) => { st.to = e.target.value; sync(); draw(); } });
   const ymLabel = (ym) => `${ym.slice(0, 4)}年${Number(ym.slice(5))}月`;
@@ -1042,6 +1046,14 @@ function viewFind(params) {
   const amtKey = `${st.min}${st.min || st.max ? "-" : ""}${st.max}`;
   const amtSel = h("select", { "aria-label": "金額でしぼりこむ", onchange: (e) => { const [a = "", b = ""] = e.target.value.split("-"); st.min = a; st.max = b; sync(); draw(); } },
     AMOUNT_PRESETS.map(([v, label]) => h("option", { value: v, selected: v === amtKey }, label)));
+  // 人・期間・金額・年度・並びかえは、はじめは畳んでおく（指定して開いたページでは開いた状態にする）
+  const moreCount = () => [st.all, st.who, st.from || st.to, st.min || st.max, st.sort !== "amount"].filter(Boolean).length;
+  const moreSum = h("summary", {});
+  const paintMore = () => { const n = moreCount(); fill(moreSum, "しぼりこみを追加（人・期間・金額・年度・並びかえ）", n ? h("span", { class: "chip solid" }, `${n}つ指定中`) : null); };
+  const more = h("details", { class: "more-filters", open: moreCount() > 0 }, moreSum,
+    h("div", { class: "toolbar narrow" }, YEARS.length > 1 ? scope : null, whoSel, fromSel, toSel, amtSel,
+      h("select", { "aria-label": "並びかえ", onchange: (e) => { st.sort = e.target.value; sync(); draw(); } },
+        h("option", { value: "amount", selected: st.sort === "amount" }, "金額が大きい順"), h("option", { value: "date", selected: st.sort === "date" }, "日付の順"))));
   const descBox = h("div", {});
   const desc = () => fill(descBox, st.cat == null ? null : h("div", { class: "bubble flat", style: { marginBottom: "14px" } }, h("strong", {}, CATS[st.cat].name, "とは："), CATS[st.cat].desc, h("span", { class: "muted" }, "（条例 別表より）")));
   desc(); draw();
@@ -1049,15 +1061,11 @@ function viewFind(params) {
     h("section", { class: "page-head" }, h("div", { class: "wrap" },
       h("p", { class: "crumb" }, h("a", { href: hrefHome() }, "ホーム"), " › 使いみちでさがす"),
       h("h1", {}, "使いみちでさがす"),
-      h("p", { class: "sub" }, `${yl(CUR)}は ${nf.format(S.expenses.length)}件、${YEARS.length}年ぶんあわせて ${nf.format(ALL.length)}件の支出を、言葉・項目・人・期間・金額でさがせます。`),
-      h("div", { class: "toolbar", style: { marginTop: "18px", marginBottom: 0 } }, input,
-        YEARS.length > 1 ? scope : null,
-        h("select", { "aria-label": "並びかえ", onchange: (e) => { st.sort = e.target.value; sync(); draw(); } },
-          h("option", { value: "amount", selected: st.sort === "amount" }, "金額が大きい順"), h("option", { value: "date", selected: st.sort === "date" }, "日付の順"))),
-      h("div", { class: "toolbar narrow", style: { marginTop: "10px", marginBottom: 0 } }, whoSel, fromSel, toSel, amtSel),
-      found,
-      h("div", { class: "words", style: { marginTop: "12px" } }, WORDS.map((w) => h("button", { class: "word", type: "button", style: { fontSize: "13px", padding: "3px 12px" },
-        onclick: () => { st.q = w; input.value = w; sync(); draw(); } }, w))))),
+      h("p", { class: "sub" }, `${yl(CUR)}の ${nf.format(S.expenses.length)}件の支出から、言葉と支出項目でさがせます。`),
+      h("div", { class: "toolbar", style: { marginTop: "18px", marginBottom: 0 } }, input),
+      h("div", { class: "words", style: { marginTop: "12px" } }, h("span", { class: "words-label" }, "たとえば"), WORDS.slice(0, 6).map((w) => h("button", { class: "word", type: "button", style: { fontSize: "13px", padding: "3px 12px" },
+        onclick: () => { st.q = w; input.value = w; sync(); draw(); } }, w))),
+      more)),
     h("section", { class: "block" }, h("div", { class: "wrap" }, chips, descBox, emptyBox, out)));
 }
 
@@ -1078,7 +1086,7 @@ function compareSection() {
       const v = value(m, c), f = Math.pow(v / max, 0.6);
       const span = h("span", { class: "cell", style: { background: v > 0 ? `color-mix(in srgb, var(--seq) ${Math.round(6 + f * 94)}%, var(--surface))` : "transparent", color: f > 0.5 ? "#fff" : "var(--text)" } },
         v > 0 ? nf.format(Math.round(v / 1000)) : "·");
-      tip(span, () => [h("div", { class: "tt-head" }, `${m.name}・${CATS[c].name}`), h("b", {}, yen(m.cats[c].amount)),
+      tip(span, () => [h("div", { class: "tt-head" }, `${m.disp}・${CATS[c].name}`), h("b", {}, yen(m.cats[c].amount)),
         m.headcount > 1 ? ttRow(null, "1人あたり", yen(m.cats[c].amount / m.headcount)) : null, ttRow(null, "支出に占める割合", m.total ? pct(m.cats[c].amount / m.total) : "—")]);
       return h("td", {}, span);
     };
@@ -1086,7 +1094,7 @@ function compareSection() {
       h("thead", {}, h("tr", {}, h("th", {}, h("button", { type: "button", onclick: () => { sortKey = "official"; draw(); } }, "名前（区の公開順）")),
         th("total", ["支出計", unit()]), cols.map((c) => th(c, [SHORT[c], unit()])), th("rest", ["残余", unit()]))),
       h("tbody", {}, list.map((m) => h("tr", {},
-        h("td", {}, h("a", { href: hrefM(m) }, m.name), m.headcount > 1 ? h("span", { class: "muted", style: { fontSize: "11px" } }, ` ${m.headcount}人`) : null),
+        h("td", {}, h("a", { href: hrefM(m) }, m.disp), m.headcount > 1 ? h("span", { class: "muted", style: { fontSize: "11px" } }, ` ${m.headcount}人`) : null),
         h("td", {}, h("span", { class: "cell", style: { fontWeight: 800 } }, nf.format(Math.round(m.per / 1000)))),
         cols.map((c) => cell(m, c)),
         h("td", {}, h("span", { class: "cell" }, m.remainder ? nf.format(Math.round(m.remainder / m.headcount / 1000)) : "·"))))))));
@@ -1137,7 +1145,7 @@ function viewTrend() {
   const people = keys.map((key, order) => {
     const ms = YEARS.map((y) => byKey(y.year, key));
     const have = ms.filter(Boolean);
-    return { key, order, ms, name: have[have.length - 1].name, change: ms[0] && ms[ms.length - 1] ? ms[ms.length - 1].perPM - ms[0].perPM : null };
+    return { key, order, ms, name: have[have.length - 1].disp, change: ms[0] && ms[ms.length - 1] ? ms[ms.length - 1].perPM - ms[0].perPM : null };
   });
   const pmax = Math.max(...people.flatMap((p) => p.ms.map((m) => (m ? m.perPM : 0))), 1);
   let sortKey = "official", dir = -1;
@@ -1231,7 +1239,7 @@ function viewAbout() {
       h("p", {}, h("strong", {}, "差がある報告（帳簿−報告書）")),
       h("ul", {}, YEARS.flatMap((y) => Y[y.year].M.filter((m) => m.check.status !== "exact").map((m) => {
         const d = m.ledgerSpent - m.total;
-        return h("li", {}, y.label, "・", h("a", { href: hrefM(m) }, m.name), `：${d > 0 ? "+" : d < 0 ? "−" : "±"}${nf.format(Math.abs(d))}円。`,
+        return h("li", {}, y.label, "・", h("a", { href: hrefM(m) }, m.disp), `：${d > 0 ? "+" : d < 0 ? "−" : "±"}${nf.format(Math.abs(d))}円。`,
           m.check.status === "rounding" ? "原本の端数処理によるとみられる数円の差です（推測）。" : (m.check.note || "原本の会計帳簿と収支報告書の金額に差があります。"));
       }))),
       h("ul", {},
@@ -1239,8 +1247,8 @@ function viewAbout() {
           const c = Y[y.year], ex = c.M.filter((m) => m.check.status === "exact").length, ro = c.M.filter((m) => m.check.status === "rounding"), ng = c.M.filter((m) => m.check.status === "mismatch");
           const fl = c.S.expenses.filter(([, e]) => e[E.FLAGS].includes("b")).length, tx = c.S.expenses.filter(([, e]) => e[E.FLAGS].includes("t")).length;
           return h("li", {}, h("strong", {}, `${y.label}：${c.M.length}件中${ex}件`), "は、会計帳簿の集計が収支報告書の項目別金額と1円単位で一致。",
-            ro.length ? `${ro.length}件（${ro.map((m) => m.name).join("、")}）は、原本の会計帳簿にある端数処理による数円の差。` : "",
-            ng.length ? `${ng.length}件（${ng.map((m) => m.name).join("、")}）は、会計帳簿の集計と収支報告書の金額に差があります（その人のページに内訳を表示）。` : "",
+            ro.length ? `${ro.length}件（${ro.map((m) => m.disp).join("、")}）は、原本の会計帳簿にある端数処理による数円の差。` : "",
+            ng.length ? `${ng.length}件（${ng.map((m) => m.disp).join("、")}）は、会計帳簿の集計と収支報告書の金額に差があります（その人のページに内訳を表示）。` : "",
             `残高の差から金額を求めた行が${fl}行、文字の読み取りに不安がある行が${tx}行（明細${nf.format(c.S.expenses.length)}行のうち）。`);
         }),
         h("li", {}, "原本の会計帳簿に、表示されている金額の足し引きと残高が1〜2円合わない行があります。按分計算の端数処理によるものとみられます（推測）。これは読み取りの誤りではないため直さず、「原本に端数ずれ」と表示しています。"),
