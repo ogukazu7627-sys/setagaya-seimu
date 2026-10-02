@@ -7,8 +7,56 @@
 <meta name="description" content="世田谷区議会の政務活動費（令和5〜7年度）を、区が公開している収支報告書と会計帳簿から1件ずつ見られるようにした非公式の可視化サイトです。">
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="styles.css">
+<script src="opening.js"></script>
 </head>
 <body>
+<!-- オープニング（約5秒）。出すかどうかは opening.js が決める。出さないときは CSS で非表示のまま -->
+<div class="opening-screen" id="opening" role="region" aria-label="このサイトでできること">
+  <div class="op-in">
+    <p class="op-brand">
+      <svg viewBox="0 0 40 40" aria-hidden="true">
+        <rect x="7" y="4" width="20" height="28" rx="3" fill="#fcfcfb" stroke="#0b0b0b" stroke-width="2"/>
+        <path d="M12 12h10M12 17h10M12 22h6" stroke="#0b0b0b" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="26" cy="26" r="7" fill="#fcfcfb" stroke="#0b0b0b" stroke-width="2"/>
+        <path d="M31 31l5 5" stroke="#0b0b0b" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+      せたがや 政務活動費まる見え
+    </p>
+    <p class="op-title">区議会議員の政務活動費を、<br><span>領収書まで</span>たどれます。</p>
+    <ol class="op-steps">
+      <li class="op-step s1">
+        <div class="op-head"><span class="op-n">1</span><div><strong>人をえらぶ</strong><small>議員か会派を1つ</small></div></div>
+        <div class="op-demo" aria-hidden="true">
+          <div class="op-pill"><svg viewBox="0 0 20 20"><circle cx="8.500" cy="8.500" r="5.500"/><path d="M13 13l4.500 4.500"/></svg><span class="op-type">名前でさがす</span></div>
+          <div class="op-row"><i></i><b></b></div>
+          <div class="op-row pick"><i></i><b></b></div>
+          <div class="op-row"><i></i><b></b></div>
+        </div>
+      </li>
+      <li class="op-step s2">
+        <div class="op-head"><span class="op-n">2</span><div><strong>使いみちを見る</strong><small>9つの項目ごとの金額</small></div></div>
+        <div class="op-demo" aria-hidden="true">
+          <div class="op-bar"><span>広報広聴費</span><i style="--w:100%;--c:#2a78d6"></i></div>
+          <div class="op-bar"><span>事務費</span><i style="--w:44%;--c:#eb6834"></i></div>
+          <div class="op-bar"><span>人件費</span><i style="--w:42%;--c:#1baf7a"></i></div>
+          <div class="op-bar"><span>調査費</span><i style="--w:12%;--c:#eda100"></i></div>
+        </div>
+      </li>
+      <li class="op-step s3">
+        <div class="op-head"><span class="op-n">3</span><div><strong>1件ずつ確かめる</strong><small>帳簿と領収書のページへ</small></div></div>
+        <div class="op-demo" aria-hidden="true">
+          <div class="op-led"><span>4/10</span><span>新聞代</span><b>¥4,800</b></div>
+          <div class="op-led l2"><span>4/23</span><span>駐車場代</span><b>¥600</b></div>
+          <div class="op-links"><span>帳簿 p.1</span><span class="hit">領収書 p.4</span></div>
+        </div>
+      </li>
+    </ol>
+    <div class="op-foot">
+      <div class="op-progress" aria-hidden="true"><i></i></div>
+      <button class="op-skip" type="button">スキップ</button>
+    </div>
+  </div>
+</div>
 <a class="skip" href="#app">本文へスキップ</a>
 
 <header class="site-header">
@@ -26,7 +74,6 @@
     <a href="#/" data-nav="home">ホーム</a>
     <a href="#/people" data-nav="people">人でさがす</a>
     <a href="#/find" data-nav="find">使いみちでさがす</a>
-    <a href="#/compare" data-nav="compare">くらべる</a>
     <a href="#/trend" data-nav="trend">うつりかわり</a>
     <a href="#/about" data-nav="about">このサイトについて</a>
   </nav>

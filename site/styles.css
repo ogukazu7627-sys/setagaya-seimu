@@ -285,9 +285,6 @@ img, svg { max-width: 100%; }
 .cols-x { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding-left: 46px; font-size: 11.5px; color: var(--muted); text-align: center; margin-top: 6px; }
 
 /* マス目（24万円の使いみち） */
-.waffle { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; max-width: 360px; }
-.waffle i { aspect-ratio: 1; border-radius: 6px; display: block; animation: pop .45s cubic-bezier(.2,1.4,.4,1) both; }
-@keyframes pop { from { transform: scale(0); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 
 /* お金の流れ */
 .flow { display: grid; gap: 10px; }
@@ -527,12 +524,6 @@ dialog.info p { margin: 8px 0; font-size: 14.500px; line-height: 1.750; }
 .roster small { color: var(--text-2); }
 .person .via { font-size: 12.500px; font-weight: 700; margin-top: -4px; }
 .person .via.muted { font-weight: 600; }
-.totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
-.totals > div { border: 1.500px solid var(--hair); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; }
-.totals span { font-size: 12px; font-weight: 800; color: var(--text-2); }
-.totals b { font-size: 19px; font-weight: 800; }
-.totals small, .totals a { font-size: 12px; color: var(--text-2); line-height: 1.500; }
-.totals a { color: var(--text); font-weight: 700; }
 .toolbar.narrow select { height: 38px; font-size: 13.500px; flex: 1 1 150px; }
 .found { margin-top: 12px; font-size: 14.500px; font-weight: 700; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .found b { font-size: 20px; font-weight: 800; }
@@ -561,3 +552,104 @@ dialog.info p { margin: 8px 0; font-size: 14.500px; line-height: 1.750; }
   .ledger tr.focus { background: var(--accent-soft); box-shadow: inset 4px 0 0 var(--ink); }
   .ledger tr.focus td:first-child { box-shadow: none; }
 }
+
+/* ---------- オープニング（約5秒・ホームをはじめて開いたときだけ） ----------
+   このサイトでできることを 1→2→3 の順に見せる。色はヒーローと同じ黄と黒で固定（ダークモードでも同じ） */
+.opening-screen { display: none; }
+html.opening, html.opening body { overflow: hidden; }
+html.opening .opening-screen {
+  display: flex; position: fixed; inset: 0; z-index: 1000; background: #ffd84a; color: #0b0b0b;
+  align-items: center; justify-content: center; overflow: hidden; transition: transform .55s cubic-bezier(.7, 0, .2, 1);
+}
+html.opening-leave .opening-screen { transform: translateY(-100%); }
+.op-in { width: 100%; max-width: 1040px; padding: 24px clamp(16px, 4vw, 40px); display: flex; flex-direction: column; gap: clamp(16px, 3vh, 32px); }
+.op-brand { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 800; letter-spacing: 0.04em; animation: op-up .5s ease-out .05s both; }
+.op-brand svg { width: 28px; height: 28px; fill: none; }
+.op-title { font-size: clamp(26px, 4.6vw, 48px); font-weight: 800; line-height: 1.3; letter-spacing: 0.01em; animation: op-up .55s ease-out .15s both; }
+.op-title span { background: linear-gradient(transparent 62%, #fcfcfb 62%); }
+.op-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.op-step {
+  background: #fcfcfb; border: 1.500px solid #0b0b0b; border-radius: 16px; box-shadow: 4px 4px 0 #0b0b0b;
+  padding: 16px; display: flex; flex-direction: column; gap: 14px; animation: op-pop .45s cubic-bezier(.2, 1.3, .4, 1) both;
+}
+.op-step.s1 { animation-delay: .7s; } .op-step.s2 { animation-delay: 1.9s; } .op-step.s3 { animation-delay: 3.1s; }
+.op-head { display: flex; align-items: center; gap: 10px; }
+.op-n { flex: none; width: 30px; height: 30px; border-radius: 50%; background: #0b0b0b; color: #ffd84a; font-size: 15px; font-weight: 800; display: grid; place-items: center; }
+.op-head strong { display: block; font-size: 17px; line-height: 1.35; }
+.op-head small { display: block; font-size: 12.500px; font-weight: 600; color: #52514e; line-height: 1.4; }
+.op-demo { display: flex; flex-direction: column; gap: 6px; min-height: 104px; justify-content: center; font-size: 12.500px; font-weight: 700; }
+
+/* 1: 名前を入れる → 一覧から1つえらぶ */
+.op-pill { display: flex; align-items: center; gap: 6px; height: 30px; border: 1.500px solid #0b0b0b; border-radius: 999px; padding: 0 12px; }
+.op-pill svg { width: 14px; height: 14px; fill: none; stroke: #0b0b0b; stroke-width: 2; stroke-linecap: round; flex: none; }
+.op-type { display: inline-block; overflow: hidden; white-space: nowrap; width: 0; border-right: 2px solid #0b0b0b; animation: op-type .6s steps(6) 1s both; }
+.op-row { display: flex; align-items: center; gap: 8px; height: 20px; padding: 0 8px; border-radius: 6px; animation: op-fade .3s ease-out both; }
+.op-row:nth-of-type(2) { animation-delay: 1.300s; } .op-row:nth-of-type(3) { animation-delay: 1.400s; } .op-row:nth-of-type(4) { animation-delay: 1.500s; }
+.op-row i { width: 34%; height: 8px; border-radius: 4px; background: #c3c2b7; }
+.op-row b { margin-left: auto; width: 22%; height: 8px; border-radius: 4px; background: #e1e0d9; }
+.op-row.pick { animation: op-fade .3s ease-out 1.400s both, op-pick .3s ease-out 1.700s both; }
+.op-row.pick i { background: #0b0b0b; }
+
+/* 2: 項目ごとの棒がのびる（長さは見本。実際の金額ではない） */
+.op-bar { display: grid; grid-template-columns: 5.6em minmax(0, 1fr); align-items: center; gap: 8px; height: 20px; }
+.op-bar i { display: block; height: 12px; border-radius: 0 4px 4px 0; background: var(--c); width: var(--w); transform-origin: left; animation: op-grow .7s cubic-bezier(.2, .8, .2, 1) both; }
+.op-bar:nth-child(1) i { animation-delay: 2.100s; } .op-bar:nth-child(2) i { animation-delay: 2.200s; }
+.op-bar:nth-child(3) i { animation-delay: 2.300s; } .op-bar:nth-child(4) i { animation-delay: 2.400s; }
+
+/* 3: 明細の1行 → 帳簿・領収書のページへ */
+.op-led { display: grid; grid-template-columns: 2.6em minmax(0, 1fr) auto; gap: 8px; align-items: center; height: 24px; padding: 0 8px; border-bottom: 1px solid #e1e0d9; animation: op-fade .3s ease-out 3.300s both; }
+.op-led span:first-child { color: #52514e; font-weight: 600; }
+.op-led.l2 { animation-delay: 3.400s; }
+.op-links { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; animation: op-fade .3s ease-out 3.550s both; }
+.op-links span { border: 1.500px solid #0b0b0b; border-radius: 999px; padding: 2px 10px; }
+.op-links .hit { animation: op-hit .35s ease-out 3.850s both; }
+
+.op-foot { display: flex; align-items: center; gap: 16px; animation: op-fade .4s ease-out .3s both; }
+.op-progress { flex: 1; height: 4px; border-radius: 2px; background: rgba(11, 11, 11, 0.18); overflow: hidden; }
+.op-progress i { display: block; height: 100%; background: #0b0b0b; transform-origin: left; animation: op-grow 4.500s linear both; }
+.op-skip { flex: none; min-height: 44px; padding: 0 8px; background: none; border: 0; color: #0b0b0b; font-size: 14px; font-weight: 800; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+
+@keyframes op-up { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes op-pop { from { opacity: 0; transform: translateY(16px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes op-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes op-type { from { width: 0; } to { width: 6em; } }
+@keyframes op-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes op-pick { from { background: transparent; } to { background: #fff1b8; } }
+@keyframes op-hit { from { background: transparent; } to { background: #ffd84a; } }
+
+/* スマホ: 3つを縦に並べ、1枚の中は「説明｜見本」の横ならび。画面の高さにおさめる */
+@media (max-width: 760px) {
+  .op-in { gap: 14px; }
+  .op-steps { grid-template-columns: 1fr; gap: 10px; }
+  .op-step { flex-direction: row; align-items: center; gap: 12px; padding: 10px 12px; box-shadow: 3px 3px 0 #0b0b0b; }
+  .op-head { flex: 0 0 42%; align-items: flex-start; gap: 8px; }
+  .op-n { width: 24px; height: 24px; font-size: 13px; }
+  .op-head strong { font-size: 14.500px; }
+  .op-head small { font-size: 11.500px; }
+  .op-demo { flex: 1; min-width: 0; min-height: 78px; gap: 4px; font-size: 11.500px; }
+  .op-pill { height: 26px; }
+  .op-row:nth-of-type(4), .op-bar:nth-child(4), .op-led.l2 { display: none; }
+  .op-bar { grid-template-columns: 5.2em minmax(0, 1fr); gap: 6px; }
+}
+@media (max-height: 560px) { .op-brand { display: none; } .op-demo { min-height: 0; } }
+@media print { .opening-screen { display: none !important; } }
+
+/* ---------- 顔写真 ----------
+   写真だけが浮かないように、(1) ほかのカードと同じ黒い枠と角丸、(2) うしろに差し色の黄をずらして敷く、
+   (3) 写真がない人も同じ枠にする。写真の色はそのまま（カラー） */
+.m-id { display: flex; align-items: center; gap: clamp(14px, 2.4vw, 24px); }
+.m-id > div { min-width: 0; }
+.face {
+  flex: none; display: block; width: 80px; aspect-ratio: 4 / 5; border: 1.500px solid var(--ink); border-radius: 14px;
+  overflow: hidden; background: var(--plane); box-shadow: 5px 5px 0 var(--accent);
+}
+.face img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; }
+.face.none { display: grid; place-items: center; font-size: 30px; font-weight: 800; color: var(--text-2); }
+.face.sm { width: 32px; border-radius: 8px; border-width: 1px; box-shadow: none; }
+.face.sm.none { font-size: 13px; }
+.faces { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 8px 0 6px; }
+.face-name { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
+.roster small { display: block; }
+.kpi .v .dot { display: inline-block; margin-right: 8px; vertical-align: 0.06em; }
+@media (max-width: 640px) { .face { width: 64px; border-radius: 12px; box-shadow: 4px 4px 0 var(--accent); } .face.sm { width: 28px; box-shadow: none; } }
+@media print { .face { box-shadow: none; } }
