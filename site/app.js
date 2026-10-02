@@ -142,7 +142,7 @@ function countUp(to, fmt = (n) => nf.format(Math.round(n))) {
 let YEARS = [], Y = {}, CUR = null, ALL = [];
 let D, M, CATS, S;
 let ROSTER = null;
-const UI = { people: { q: "", sort: "official" } }; // 画面を行き来しても保つ入力
+const UI = { people: { q: "", sort: "spent" } }; // 画面を行き来しても保つ入力
 // 明細1行の並び。RAW=補正前の読み（あれば）、RC=領収書PDFのページ [ファイル番号, 開始, 終了, 1=金額一致/0=推定]
 // WAS: 欄の外の文字を除いた行の、元の読み [メモ欄, 内容欄, 領収書等No.]
 const E = { DATE: 0, KIND: 1, CAT: 2, AMT: 3, TEXT: 4, THEME: 5, NO: 6, PAGE: 7, FLAGS: 8, RAW: 9, RC: 10, WAS: 11 };
@@ -152,7 +152,7 @@ function prepare(data) {
   const S = {
     income: 0, spent: 0, remainder: 0, over: 0, overCount: 0, headcount: 0,
     cat: new Array(9).fill(0), monthly: months.map(() => new Array(9).fill(0)),
-    expenses: [], amounts: [], ledgerSpent: 0,
+    expenses: [], ledgerSpent: 0,
   };
   for (const m of M) {
     m.year = data.meta.year;
@@ -174,13 +174,10 @@ function prepare(data) {
       m.ledgerSpent += e[E.AMT];
       S.ledgerSpent += e[E.AMT];
       S.expenses.push([m, e]);
-      S.amounts.push(e[E.AMT]);
       const mi = e[E.DATE] ? months.indexOf(e[E.DATE].slice(0, 7)) : -1;
       if (mi >= 0 && e[E.CAT] >= 0) { m.monthly[mi][e[E.CAT]] += e[E.AMT]; S.monthly[mi][e[E.CAT]] += e[E.AMT]; }
     }
   }
-  S.amounts.sort((a, b) => a - b);
-  S.median = S.amounts[Math.floor(S.amounts.length / 2)];
   S.used = S.income - S.remainder; // 交付額の範囲内で使われた額
   const pm = S.headcount * gm;
   S.perPM = S.spent / pm; S.catPM = S.cat.map((v) => v / pm); S.restPM = S.remainder / pm;
@@ -199,6 +196,15 @@ function attachRoster(roster) {
     if (m.kind === "会派") m.rosterMembers = g.members;
     m.search = [...m.search, norm(g.name), ...(m.kind === "会派" ? g.members.map(norm) : [])];
   }
+}
+/** 顔写真（scripts/photos.py が作る data/photos.json）。名前から空白を取ったものがキー */
+let PHOTOS = null;
+const photoKey = (name) => name.normalize("NFKC").replace(/\s+/g, "");
+/** 写真の枠。写真がない人は、同じ枠に名前の1文字目を入れる */
+function face(name, { small = false, alt = `${name}の顔写真` } = {}) {
+  const file = PHOTOS?.photos[photoKey(name)];
+  return h("span", { class: "face" + (small ? " sm" : "") + (file ? "" : " none") },
+    file ? h("img", { src: PHOTOS.base + file, alt, loading: "lazy", decoding: "async" }) : h("span", { "aria-hidden": "true" }, name.trim().charAt(0)));
 }
 const rosterNote = () => ROSTER ? `区議会の「会派別議員名簿」（${ROSTER.asOf.replace(/-/g, "/")}現在）による` : "";
 const yl = (y) => Y[y].label;
@@ -372,8 +378,6 @@ function hero() {
     h("div", {},
       h("span", { class: "eyebrow" }, `世田谷区議会｜${D.meta.fiscalYear}（${D.meta.period}）`),
       h("h1", {}, "区議会議員の", h("br"), h("span", { class: "mark" }, "政務活動費"), "、", h("br"), "何に使われた？"),
-      h("p", { class: "lead" }, "議員1人あたり月24万円。区が公開している収支報告書と会計帳簿から、",
-        h("b", {}, nf.format(S.expenses.length) + "件"), "の支出を1件ずつ見られるようにしました。"),
       searchBox(),
       h("div", { class: "hero-tags" }, "たとえば", ["タクシー", "新聞", "印刷", "携帯"].map((w) => h("button", { type: "button", onclick: () => goWord(w) }, w)))),
     h("div", { class: "hero-art" },
@@ -404,22 +408,11 @@ function tileFlow() {
         h("div", { class: "k" }, h("span", {}, "交付額の範囲内で使った額"), h("b", { class: "num" }, bigText(S.used))),
         h("div", { class: "k rest" }, h("span", {}, `使い残し（残余）・交付額の ${pct(1 - usedPct, 0)}`), h("b", { class: "num" }, bigText(S.remainder))),
         h("div", { class: "k out" }, h("span", {}, `交付額を超えた支出（${S.overCount}件の報告）`), h("b", { class: "num" }, bigText(S.over))))),
-    h("p", { class: "tile-note" }, `交付額は 月24万円 × ${D.meta.grantMonths}か月 × 議員${S.headcount}人。交付額を超えた分は政務活動費からは支払われません。`),
-    totalsNote());
+    h("p", { class: "tile-note" }, `交付額は 月24万円 × ${D.meta.grantMonths}か月 × 議員${S.headcount}人。交付額を超えた分は政務活動費からは支払われません。`));
 }
-/** 「収支報告書の集計」と「会計帳簿の集計」を並べて示す。差があれば説明へ進める */
-function totalsNote() {
-  const d = S.ledgerSpent - S.spent;
-  return h("div", { class: "totals" },
-    h("div", {}, h("span", {}, "収支報告書の集計"), h("b", { class: "num" }, yen(S.spent)), h("small", {}, "このページのグラフと、人ごとの金額はこちら")),
-    h("div", {}, h("span", {}, "会計帳簿の集計"), h("b", { class: "num" }, yen(S.ledgerSpent)), h("small", {}, "明細を1件ずつ足した額。「使いみちでさがす」はこちら")),
-    h("div", {}, h("span", {}, "2つの差"), h("b", { class: "num" }, d === 0 ? "なし" : (d > 0 ? "+" : "−") + nf.format(Math.abs(d)) + "円"),
-      d === 0 ? h("small", {}, "1円単位で一致") : h("a", { href: `#/${CUR}/about?s=accuracy` }, "差がある報告と理由を見る")));
-}
-
 function tileTop() {
   const top = ORDER[0];
-  return h("div", { class: "card tile w4" },
+  return h("div", { class: "card tile w6" },
     qHead("いちばん多い使いみちは？", "支出項目別の金額"),
     h("div", { class: "row" }, h("div", { class: "big num" }, countUp(S.cat[top] / S.spent * 100, (n) => n.toFixed(1)), h("small", {}, "%")),
       h("div", {}, h("div", { class: "row", style: { gap: "8px" } }, catIcon(top), h("strong", { style: { fontSize: "20px" } }, CATS[top].name)),
@@ -429,52 +422,8 @@ function tileTop() {
     tableView(["支出項目", "金額", "割合"], ORDER.map((i) => [CATS[i].name, yen(S.cat[i]), pct(S.cat[i] / S.spent)])));
 }
 
-function tileHist() {
-  const bins = [["〜999円", 0, 1000], ["1千円台〜", 1000, 5000], ["5千円〜", 5000, 10000], ["1万円〜", 10000, 100000], ["10万円〜", 100000, Infinity]];
-  const counts = bins.map(([, lo, hi]) => S.amounts.filter((a) => a >= lo && a < hi).length);
-  const max = Math.max(...counts);
-  const cols = h("div", { class: "cols", style: { height: "120px", paddingLeft: "0" }, role: "img", "aria-label": "1件あたりの金額の分布" }, h("div", { class: "base", style: { left: "0" } }));
-  bins.forEach(([label], i) => {
-    const col = h("div", { class: "col" }, h("div", { class: "stack rise", style: { height: (counts[i] / max) * 100 + "%", animationDelay: i * 60 + "ms" } }, h("i", { style: { flex: "1", background: "var(--seq)" } })));
-    tip(col, () => [h("div", { class: "tt-head" }, label), h("b", {}, nf.format(counts[i]) + "件"), `全体の ${pct(counts[i] / S.amounts.length)}`]);
-    cols.append(col);
-  });
-  return h("div", { class: "card tile w2" },
-    qHead("1件いくらぐらい？", "支出1件あたりの金額の分布"),
-    h("div", {}, h("div", { class: "tile-note" }, "まんなかの値（中央値）"), h("div", { class: "big mid num" }, countUp(S.median, (n) => nf.format(Math.round(n))), h("small", {}, "円"))),
-    h("div", {}, cols, h("div", { class: "cols-x", style: { paddingLeft: "0", fontSize: "10.500px" }, "aria-hidden": "true" }, bins.map(([l]) => h("span", {}, l)))),
-    h("p", { class: "tile-note" }, `全${nf.format(S.amounts.length)}件のうち ${pct(counts[0] / S.amounts.length, 0)} が1,000円未満。駐車場代や交通費などの小さな支出が数多く並びます。`),
-    tableView(["金額", "件数"], bins.map(([l], i) => [l, nf.format(counts[i])])));
-}
-
-function tileWaffle() {
-  // 議員1人・1か月の24万円を、1マス=1万円で表す（端数は大きい順に割り当て）
-  const denom = S.headcount * D.meta.grantMonths;
-  const scale = S.used / S.spent; // 交付額を超えた分を除いて24万円に収める
-  const parts = ORDER.map((i) => ({ key: i, label: CATS[i].name, value: (S.cat[i] * scale) / denom, color: COLOR[i] }));
-  parts.push({ key: null, label: "使い残し（残余）", value: S.remainder / denom, color: "var(--c-rest)" });
-  const raw = parts.map((p) => p.value / 10000);
-  const cells = raw.map(Math.floor);
-  const rest = 24 - cells.reduce((a, b) => a + b, 0);
-  raw.map((v, i) => [v - Math.floor(v), i]).sort((a, b) => b[0] - a[0]).slice(0, rest).forEach(([, i]) => { cells[i]++; });
-  const grid = h("div", { class: "waffle", role: "img", "aria-label": "24万円の使いみちの内訳（1マス1万円）" });
-  let n = 0;
-  parts.forEach((p, pi) => {
-    for (let k = 0; k < cells[pi]; k++) {
-      const c = h("i", { style: { background: p.color, animationDelay: n++ * 28 + "ms" } });
-      tip(c, () => [h("div", { class: "tt-head" }, p.label), h("b", {}, yen(p.value)), "1人・1か月あたりの平均"]);
-      grid.append(c);
-    }
-  });
-  return h("div", { class: "card tile" },
-    qHead("毎月の24万円、どう使われた？", "議員1人・1か月あたりの平均"),
-    h("div", { class: "row", style: { alignItems: "flex-start", gap: "20px" } }, h("div", { style: { flex: "1 1 220px" } }, grid, h("div", { class: "tile-note", style: { marginTop: "6px" } }, "1マス ＝ 約1万円")),
-      h("div", { class: "stack-v", style: { flex: "1 1 180px", gap: "4px", fontSize: "13.500px" } }, parts.filter((p) => p.value >= 500).map((p) =>
-        h("div", { class: "row between", style: { gap: "8px", flexWrap: "nowrap" } }, h("span", { class: "row", style: { gap: "6px", flexWrap: "nowrap" } }, dot(p.key), p.label), h("strong", { class: "tnum" }, yen(p.value)))))));
-}
-
 function tileMonths() {
-  return h("div", { class: "card tile" },
+  return h("div", { class: "card tile w6" },
     qHead("いつ多く使われた？", "月別の支出額（会計帳簿の日付による）"),
     monthColumns(S.monthly), catLegend(S.cat), monthTable(S.monthly));
 }
@@ -496,12 +445,13 @@ function tileRates() {
     });
     wrap.append(col);
   });
-  const withRest = M.filter((m) => m.remainder > 0).length;
+  const rates = M.map((m) => m.rate).sort((a, b) => a - b), mid = rates[Math.floor(rates.length / 2)];
+  const most = M.filter((m) => m.rate >= 0.9).length;
   return h("div", { class: "card tile w6" },
-    qHead("使い切った？ 使い残した？", "交付額に対する支出額の割合（1つの点＝1つの報告）"),
+    qHead("みんな、どのくらい使ってる？", "交付された額のうち、支出した割合（1つの点＝1つの報告）"),
     h("div", { class: "row", style: { gap: "28px" } },
-      h("div", {}, h("div", { class: "tile-note" }, "残余があった報告"), h("div", { class: "big mid num" }, countUp(withRest), h("small", {}, `／${M.length}件`))),
-      h("div", {}, h("div", { class: "tile-note" }, "交付額以上を支出した報告"), h("div", { class: "big mid num" }, countUp(M.length - withRest), h("small", {}, "件")))),
+      h("div", {}, h("div", { class: "tile-note" }, "まんなかの値（中央値）"), h("div", { class: "big mid num" }, countUp(mid * 100, (n) => String(Math.round(n))), h("small", {}, "%"))),
+      h("div", {}, h("div", { class: "tile-note" }, "9割以上を使った報告"), h("div", { class: "big mid num" }, countUp(most), h("small", {}, `／${M.length}件`)))),
     h("div", {}, wrap, h("div", { style: { display: "grid", gridTemplateColumns: `repeat(${nb}, minmax(0, 1fr))`, fontSize: "11px", color: "var(--muted)", marginTop: "4px" }, "aria-hidden": "true" },
       Array.from({ length: nb }, (_, i) => h("span", { style: { textAlign: "left" } }, i % 2 === 0 ? i * 10 + "%" : "")))),
     h("p", { class: "tile-note" }, "点にカーソルを合わせると名前が出ます。クリックするとその人のページへ。割合が高い・低いこと自体は、良し悪しを意味しません。"),
@@ -618,8 +568,8 @@ function dataNoteSection() {
 function viewHome() {
   return h("div", {}, hero(),
     toc([["numbers", "数字で見る"], ["people", "人でさがす"], ["what", "使いみち"], ["rules", "ルール"], ["data", "データについて"]]),
-    sectionSplit("numbers", "NUMBERS", "数字で見る", `${D.meta.fiscalYear}に交付された政務活動費の全体像です。グラフにカーソルを合わせると金額が出ます。`,
-      h("div", { class: "bento" }, tileFlow(), tileTop(), tileHist(), tileWaffle(), tileMonths(), tileRates(), YEARS.length > 1 ? tileYears() : null)),
+    sectionSplit("numbers", "NUMBERS", "数字で見る", null,
+      h("div", { class: "bento" }, tileFlow(), tileTop(), tileMonths(), tileRates())),
     peopleSection(), findSection(), rulesSection(), dataNoteSection());
 }
 
@@ -775,7 +725,7 @@ function memberYears(m) {
       : `前の年度（${yl(prev.year)}）とくらべて、1か月あたりの支出は ${yen(Math.abs(diff))} ${diff > 0 ? "多く" : "少なく"}なりました。`
         + (Math.abs(cd) >= 1 ? `いちばん変化が大きいのは${CATS[ci].name}（月あたり ${cd > 0 ? "+" : "−"}${yen(Math.abs(cd)).slice(1)}円）です。` : "");
   }
-  return h("section", { class: "block", id: "m-years", style: { paddingBottom: 0 } }, h("div", { class: "wrap" },
+  return h("section", { class: "block", id: "m-years", style: { paddingTop: 0 } }, h("div", { class: "wrap" },
     qHead(`${YEARS.length}年でどう変わった？`, `${m.headcount > 1 ? "議員1人・" : ""}1か月あたりの支出額（年度をクリックで切りかえ）`),
     h("div", { class: "card stack-v", style: { gap: "14px" } },
       line ? h("p", { style: { fontWeight: 700 } }, line) : null, list,
@@ -800,12 +750,13 @@ function viewMember(key, params = new URLSearchParams()) {
   const pdf = (label, file, page) => h("a", { href: docUrl(m, file, page), target: "_blank", rel: "noopener" }, label);
   const head = h("section", { class: "page-head", id: "m-top" }, h("div", { class: "wrap" },
     h("p", { class: "crumb" }, h("a", { href: hrefHome() }, "ホーム"), " › ", h("a", { href: `#/${CUR}/people` }, "人でさがす"), " › ", m.name),
-    h("h1", {}, m.name),
-    h("div", { class: "sub" }, h("span", { class: "chip solid" }, m.kind === "会派" ? `会派（議員${m.headcount}人ぶん）` : "議員"),
-      m.kind !== "会派" && m.group ? h("span", { class: "chip", title: rosterNote() }, `会派：${m.group}`) : null,
-      h("span", {}, `${D.meta.fiscalYear}（${D.meta.period}）`), m.submitted ? h("span", {}, `収支報告書の提出日 ${m.submitted.replace(/-/g, "/")}`) : null),
+    h("div", { class: "m-id" }, m.kind === "会派" ? null : face(m.name),
+      h("div", {}, h("h1", {}, m.name),
+        h("div", { class: "sub" }, h("span", { class: "chip solid" }, m.kind === "会派" ? `会派（議員${m.headcount}人ぶん）` : "議員"),
+          m.kind !== "会派" && m.group ? h("span", { class: "chip", title: rosterNote() }, `会派：${m.group}`) : null,
+          h("span", {}, `${D.meta.fiscalYear}（${D.meta.period}）`), m.submitted ? h("span", {}, `収支報告書の提出日 ${m.submitted.replace(/-/g, "/")}`) : null))),
     m.kind === "会派" ? h("div", { class: "roster" },
-      m.rosterMembers ? h("p", {}, h("strong", {}, "所属議員："), m.rosterMembers.join("、"), h("small", {}, `（${rosterNote()}。${yl(m.year)}の当時と同じとは限りません。${m.rosterMembers.length === m.headcount ? "人数は、交付額から求めた人数と合っています" : `交付額から求めた人数は${m.headcount}人で、名簿の人数とは違います`}）`)) : null,
+      m.rosterMembers ? h("p", {}, h("strong", {}, "所属議員"), h("span", { class: "faces" }, m.rosterMembers.map((n) => h("span", { class: "face-name" }, face(n, { small: true, alt: "" }), n))), h("small", {}, `（${rosterNote()}。${yl(m.year)}の当時と同じとは限りません。${m.rosterMembers.length === m.headcount ? "人数は、交付額から求めた人数と合っています" : `交付額から求めた人数は${m.headcount}人で、名簿の人数とは違います`}）`)) : null,
       h("p", {}, "この会派は政務活動費をまとめて受け取り、まとめて報告しています。", h("strong", {}, "議員ごとにいくら使ったかは、公開されている資料からは分かりません。"), "このページの金額は会派全体のもので、ほかの人とくらべるときは1人あたりに直しています。")) : null,
     h("div", { class: "quickdocs" }, h("span", {}, "原本PDF"), pdf("収支報告書", m.files.report), pdf("会計帳簿", m.files.ledger),
       m.files.receipts.map((r) => pdf(r.label.replace("その他の証拠書類", ""), r.file)),
@@ -814,11 +765,11 @@ function viewMember(key, params = new URLSearchParams()) {
       h("div", { class: "kpi" }, h("div", { class: "lb" }, "交付された額"), h("div", { class: "v num" }, yen(m.income)),
         h("div", { class: "ex" }, `月24万円 × ${D.meta.grantMonths}か月${m.headcount > 1 ? ` × ${m.headcount}人` : ""}`)),
       h("div", { class: "kpi" }, h("div", { class: "lb" }, "支出として計上した額"), h("div", { class: "v num" }, yen(m.total)),
-        h("div", { class: "ex" }, m.headcount > 1 ? `1人あたり ${yen(m.per)}・` : "", `明細 ${nf.format(m.nExp)}件`)),
-      h("div", { class: "kpi" }, h("div", { class: "lb" }, over ? "交付額を超えた支出" : "使い残し（残余）"), h("div", { class: "v num" }, yen(over || m.remainder)),
-        h("div", { class: "ex" }, over ? "超えた分は政務活動費からは支払われません" : m.remainder ? "区長は残余の返還を命じることができます" : "残余なし")),
-      h("div", { class: "kpi" }, h("div", { class: "lb" }, "交付額に対する支出の割合"), h("div", { class: "v num" }, pct(m.rate)),
-        h("div", { class: "meter", role: "img", "aria-label": `交付額の ${pct(m.rate)} を支出` }, h("i", { style: { width: Math.min(100, m.rate * 100) + "%" } }))))));
+        h("div", { class: "ex" }, m.headcount > 1 ? `1人あたり ${yen(m.per)}・` : "", `明細 ${nf.format(m.nExp)}件`, h("br"),
+          over ? `交付額より ${yen(over)} 多い（超えた分は政務活動費からは支払われません）` : m.remainder ? `使い残し（残余）は ${yen(m.remainder)}` : "使い残し（残余）なし")),
+      h("div", { class: "kpi" }, h("div", { class: "lb" }, "いちばん多い使いみち"),
+        h("div", { class: "v" }, m.total ? [dot(m.topCat), CATS[m.topCat].name] : "—"),
+        h("div", { class: "ex" }, m.total ? `支出の ${pct(amounts[m.topCat] / m.total, 0)}（${yen(amounts[m.topCat])}）` : "支出の計上なし")))));
 
   // 項目別
   const avg = S.cat.map((v) => v / S.headcount);
@@ -954,8 +905,8 @@ function viewMember(key, params = new URLSearchParams()) {
         nNote ? `機械の読み取りと違っていた${nNote}項目は原本のとおりに直し、「使いみち」の該当項目に印を付けています。` : "機械の読み取りと原本に違いはありませんでした。") : null)));
 
   const view = h("div", {}, head,
-    toc([["m-top", "概要"], YEARS.length > 1 ? ["m-years", "年度の変化"] : null, ["m-cats", "使いみち"], m.total ? ["m-months", "月別・大きな支出"] : null, ["ledger", "明細"], ["m-docs", "原本"]]),
-    YEARS.length > 1 ? memberYears(m) : null, secCats, secMonth, secLedger, secDocs);
+    toc([["m-top", "概要"], ["m-cats", "使いみち"], m.total ? ["m-months", "月別・大きな支出"] : null, YEARS.length > 1 ? ["m-years", "年度の変化"] : null, ["ledger", "明細"], ["m-docs", "原本"]]),
+    secCats, secMonth, YEARS.length > 1 ? memberYears(m) : null, secLedger, secDocs);
   // 画面に出たあとの動き: 検索から来たときは明細へ、特定の1件が指定されていればその行へ
   const pe = params.get("e");
   const target = pe != null ? m.entries[Number(pe)] : null;
@@ -995,7 +946,7 @@ function viewFind(params) {
     min: params.get("min") || "", max: params.get("max") || "",
     sort: params.get("sort") || "amount", all: params.get("all") === "1",
   };
-  const out = h("div", { id: "find-results" }), strip = h("div", {}), emptyBox = h("div", {}), found = h("p", { class: "found", "aria-live": "polite" });
+  const out = h("div", { id: "find-results" }), emptyBox = h("div", {}), found = h("p", { class: "found", "aria-live": "polite" });
   // 条件を変えたら URL も書きかえ、ヘッダーの年度スイッチにも今の条件を引き継がせる
   const sync = () => { history.replaceState(null, "", hrefFind(st)); refreshChrome(); };
   const months = () => (st.all ? YEARS.flatMap((y) => Y[y.year].D.meta.months) : D.meta.months);
@@ -1023,10 +974,6 @@ function viewFind(params) {
     const active = conds();
     fill(found, h("b", { class: "num" }, nf.format(rows.length)), "件・合計 ", h("b", { class: "num" }, yen(total)),
       rows.length ? h("button", { class: "linkish", type: "button", onclick: () => document.getElementById("find-list")?.scrollIntoView() }, "明細の一覧へ ↓") : null);
-    fill(strip, YEARS.length > 1 ? h("div", { class: "card stack-v", style: { marginBottom: "18px" } },
-      qHead(active.length ? "年度でどう変わった？" : "年度ごとの支出", "言葉と項目にあてはまる支出の件数と金額（年度をクリックで切りかえ）"),
-      yearStrip(statsByYear(st.q, st.cat, st.who), { color, all: st.all, href: (y) => hrefFind({ ...st, all: false, from: "", to: "" }, y) }),
-      h("p", { class: "tile-note" }, "棒の長さは「議員1人・1か月あたり」の金額です（令和5年度は11か月ぶんのため）。", st.from || st.to || st.min || st.max ? "期間・金額のしぼりこみは、この帯には反映していません。" : "")) : null);
     // 人ごとの集計（年度をまとめるときは同じ人を合算）
     const by = new Map();
     for (const [m, e] of rows) {
@@ -1041,7 +988,6 @@ function viewFind(params) {
     if (!rows.length) {
       // 0件のときは、何を外せば見つかるかをその場で試せるようにする
       const tryWithout = (undo) => () => { undo(); sync(); draw(); };
-      // 回復の操作は年度の比較より上に置く（下に埋もれると気づけない）
       fill(out);
       fill(emptyBox, h("div", { class: "card empty-card", style: { marginBottom: "18px" } }, h("h3", { class: "q" }, "あてはまる支出が見つかりませんでした"),
         h("p", {}, st.all ? `${YEARS.length}年ぶんの会計帳簿をさがしましたが、いまの条件に合う明細はありません。` : `${yl(CUR)}の会計帳簿には、いまの条件に合う明細がありません。`),
@@ -1112,86 +1058,48 @@ function viewFind(params) {
       found,
       h("div", { class: "words", style: { marginTop: "12px" } }, WORDS.map((w) => h("button", { class: "word", type: "button", style: { fontSize: "13px", padding: "3px 12px" },
         onclick: () => { st.q = w; input.value = w; sync(); draw(); } }, w))))),
-    h("section", { class: "block" }, h("div", { class: "wrap" }, chips, descBox, emptyBox, strip, out)));
+    h("section", { class: "block" }, h("div", { class: "wrap" }, chips, descBox, emptyBox, out)));
 }
 
-// ---------- くらべる ----------
-function viewCompare() {
-  document.title = "くらべる｜せたがや 政務活動費まる見え";
-  let mode = "amount", sortKey = "official", dir = -1;
+// ---------- 人ごと・項目ごとの一覧（「うつりかわり」のページの中に置く） ----------
+function compareSection() {
+  let sortKey = "official", dir = -1;
   const box = h("div", {});
   const cols = [...ORDER];
-  const value = (m, key) => key === "total" ? m.per : key === "rest" ? m.remainder / m.headcount : key === "rate" ? m.rate
-    : mode === "amount" ? m.cats[key].amount / m.headcount : (m.total ? m.cats[key].amount / m.total : 0);
-  const unit = (u) => h("small", { class: "unit-tag" }, `〈${u}〉`);
-  const explain = h("p", { class: "src", style: { margin: "0 0 12px" } });
+  const value = (m, key) => key === "total" ? m.per : key === "rest" ? m.remainder / m.headcount : m.cats[key].amount / m.headcount;
+  const unit = () => h("small", { class: "unit-tag" }, "〈千円〉");
   const draw = () => {
-    fill(explain, mode === "amount"
-      ? "どの列も「1人あたり・千円」です（会派は所属議員数で割っています）。"
-      : "項目の列は「その人の支出計を100%としたときの割合（%）」です。支出計と残余の列は、金額（1人あたり・千円）のままです。");
-    let list = [...M];
+    const list = [...M];
     if (sortKey !== "official") list.sort((a, b) => dir * (value(a, sortKey) - value(b, sortKey)));
-    const max = mode === "amount" ? Math.max(...M.flatMap((m) => cols.map((c) => value(m, c)))) : 1;
+    const max = Math.max(...M.flatMap((m) => cols.map((c) => value(m, c))));
     const th = (key, label) => h("th", { class: "r" }, h("button", { type: "button", "aria-sort": sortKey === key ? (dir < 0 ? "descending" : "ascending") : null,
       onclick: () => { if (sortKey === key) dir = -dir; else { sortKey = key; dir = -1; } draw(); } }, label, sortKey === key ? (dir < 0 ? " ▼" : " ▲") : ""));
     const cell = (m, c) => {
-      const v = value(m, c), f = Math.pow(v / max, mode === "amount" ? 0.6 : 1);
+      const v = value(m, c), f = Math.pow(v / max, 0.6);
       const span = h("span", { class: "cell", style: { background: v > 0 ? `color-mix(in srgb, var(--seq) ${Math.round(6 + f * 94)}%, var(--surface))` : "transparent", color: f > 0.5 ? "#fff" : "var(--text)" } },
-        v > 0 ? (mode === "amount" ? nf.format(Math.round(v / 1000)) : (v * 100).toFixed(0)) : "·");
+        v > 0 ? nf.format(Math.round(v / 1000)) : "·");
       tip(span, () => [h("div", { class: "tt-head" }, `${m.name}・${CATS[c].name}`), h("b", {}, yen(m.cats[c].amount)),
         m.headcount > 1 ? ttRow(null, "1人あたり", yen(m.cats[c].amount / m.headcount)) : null, ttRow(null, "支出に占める割合", m.total ? pct(m.cats[c].amount / m.total) : "—")]);
       return h("td", {}, span);
     };
     fill(box, h("div", { class: "heat-wrap" }, h("table", { class: "heat" },
       h("thead", {}, h("tr", {}, h("th", {}, h("button", { type: "button", onclick: () => { sortKey = "official"; draw(); } }, "名前（区の公開順）")),
-        th("total", ["支出計", unit("千円")]), cols.map((c) => th(c, [SHORT[c], unit(mode === "amount" ? "千円" : "%")])), th("rest", ["残余", unit("千円")]))),
+        th("total", ["支出計", unit()]), cols.map((c) => th(c, [SHORT[c], unit()])), th("rest", ["残余", unit()]))),
       h("tbody", {}, list.map((m) => h("tr", {},
         h("td", {}, h("a", { href: hrefM(m) }, m.name), m.headcount > 1 ? h("span", { class: "muted", style: { fontSize: "11px" } }, ` ${m.headcount}人`) : null),
         h("td", {}, h("span", { class: "cell", style: { fontWeight: 800 } }, nf.format(Math.round(m.per / 1000)))),
         cols.map((c) => cell(m, c)),
         h("td", {}, h("span", { class: "cell" }, m.remainder ? nf.format(Math.round(m.remainder / m.headcount / 1000)) : "·"))))))));
   };
-  const modeBtn = (key, label) => h("button", { type: "button", "aria-pressed": String(mode === key), onclick: (e) => {
-    mode = key; e.currentTarget.parentNode.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget))); draw(); } }, label);
   draw();
-  return h("div", {},
-    h("section", { class: "page-head" }, h("div", { class: "wrap" },
-      h("p", { class: "crumb" }, h("a", { href: hrefHome() }, "ホーム"), " › くらべる"),
-      h("h1", {}, "くらべる"),
-      h("p", { class: "sub" }, `${yl(CUR)}の${M.length}件の報告を、支出項目ごとに一覧でくらべます。色が濃いほど金額（または割合）が大きいことを表します。`))),
-    h("section", { class: "block" }, h("div", { class: "wrap" },
-      h("div", { class: "toolbar", style: { marginBottom: "8px" } }, h("div", { class: "seg-ctrl", role: "group", "aria-label": "表示の切りかえ" }, modeBtn("amount", "金額でくらべる"), modeBtn("share", "割合でくらべる")),
-        h("div", { class: "scale" }, "少ない", h("i"), "多い"), h("span", { class: "count" }, "見出しをクリックで並びかえ")),
-      explain, box,
-      h("p", { class: "src" }, "金額は収支報告書の集計です。金額が多い・少ないこと自体は、良し悪しを意味しません。"))));
+  return h("section", { class: "block", id: "compare", style: { paddingTop: 0 } }, h("div", { class: "wrap" },
+    qHead(`${yl(CUR)}は、だれが何にいくら？`, "報告ごと・支出項目ごとの金額（1人あたり・千円。会派は所属議員数で割っています）"),
+    h("div", { class: "toolbar", style: { margin: "16px 0 8px" } }, h("div", { class: "scale" }, "少ない", h("i"), "多い"), h("span", { class: "count" }, "見出しをクリックで並びかえ")),
+    box,
+    h("p", { class: "src" }, "金額は収支報告書の集計です。色が濃いほど金額が大きいことを表します。金額が多い・少ないこと自体は、良し悪しを意味しません。ほかの年度は、右上の年度の切りかえで見られます。")));
 }
 
 // ---------- 3年のうつりかわり ----------
-/** 年度ごとの「1人・1か月あたりの支出」を積み上げの横棒で並べる */
-function overallYearRows() {
-  const grant = D.meta.monthlyGrant;
-  const max = Math.max(grant, ...YEARS.map((y) => Y[y.year].S.perPM)) * 1.04;
-  return h("div", { class: "yrows" }, YEARS.map((y) => {
-    const c = Y[y.year], cs = c.S;
-    return h("a", { class: "yrow" + (y.year === CUR ? " on" : ""), href: hrefHome(y.year) },
-      h("div", { class: "yl" }, y.label, h("small", {}, `${c.D.meta.grantMonths}か月ぶん`)),
-      h("div", { class: "ytrack" },
-        h("div", { class: "yfill", style: { width: (cs.perPM / max) * 100 + "%" } },
-          segBar(ORDER.map((i) => ({ label: `${CATS[i].name}（1人・月あたり）`, value: cs.catPM[i], color: COLOR[i] })))),
-        h("i", { class: "gline", style: { left: (grant / max) * 100 + "%" } })),
-      h("div", { class: "yv num" }, yen(cs.perPM), h("small", {}, `使った割合 ${pct(cs.rate, 0)}`)));
-  }));
-}
-const yearLegend = () => h("div", { class: "legend" }, h("span", { class: "item" }, h("i", { class: "gkey" }), "点線は交付額（月24万円）"),
-  ORDER.filter((i) => YEARS.some((y) => Y[y.year].S.cat[i] > 0)).map((i) => h("span", { class: "item" }, dot(i), CATS[i].name)));
-
-function tileYears() {
-  return h("div", { class: "card tile w6" },
-    qHead(`${YEARS.length}年でどう変わった？`, "議員1人・1か月あたりの支出額"),
-    overallYearRows(), yearLegend(),
-    h("div", { class: "row" }, h("a", { class: "btn primary", href: `#/${CUR}/trend` }, `${YEARS.length}年のうつりかわりをくわしく見る`)));
-}
-
 function viewTrend() {
   document.title = "年度のうつりかわり｜せたがや 政務活動費まる見え";
   const first = YEARS[0], last = YEARS[YEARS.length - 1];
@@ -1271,13 +1179,9 @@ function viewTrend() {
     h("section", { class: "page-head" }, h("div", { class: "wrap" },
       h("p", { class: "crumb" }, h("a", { href: hrefHome() }, "ホーム"), " › 年度のうつりかわり"),
       h("h1", {}, `${YEARS.length}年のうつりかわり`),
-      h("p", { class: "sub" }, `${span}の政務活動費を、年度をまたいでくらべます。令和5年度だけ11か月ぶんなので、金額は「1か月あたり」にそろえています。`))),
+      h("p", { class: "sub" }, `${span}の政務活動費を、年度をまたいでくらべます。令和5年度だけ11か月ぶんなので、金額は「1か月あたり」にそろえています。いちばん下に、${yl(CUR)}の人ごと・項目ごとの一覧があります。`))),
     h("section", { class: "block" }, h("div", { class: "wrap" },
       qHead("年度ごとに、いくら使われた？", "支出計上額・交付額に対する割合・残余"), h("div", { style: { marginTop: "16px" } }, cards))),
-    h("section", { class: "block", style: { paddingTop: 0 } }, h("div", { class: "wrap" },
-      qHead("1か月の24万円、使いみちは変わった？", "議員1人・1か月あたりの支出額（全体の平均）"),
-      h("div", { class: "card stack-v", style: { gap: "14px" } }, overallYearRows(), yearLegend(),
-        tableView(["年度", "月あたり支出", ...ORDER.map((i) => SHORT[i])], YEARS.map((y) => [y.label, yen(Y[y.year].S.perPM), ...ORDER.map((i) => yen(Y[y.year].S.catPM[i]))]))))),
     h("section", { class: "block", style: { paddingTop: 0 } }, h("div", { class: "wrap" },
       qHead("増えた項目、減った項目は？", "支出項目別・議員1人1か月あたりの金額（たて軸は項目ごとにちがいます）"),
       h("div", { style: { marginTop: "16px" } }, minis))),
@@ -1290,7 +1194,8 @@ function viewTrend() {
     h("section", { class: "block", style: { paddingTop: 0 } }, h("div", { class: "wrap" },
       qHead(`ひとりずつ、${YEARS.length}年をならべると？`, "1か月あたりの支出額（会派は議員1人あたり）・見出しをクリックで並びかえ"),
       h("div", { style: { marginTop: "16px" } }, tbox),
-      h("p", { class: "src" }, "金額が増えた・減ったこと自体は、良し悪しを意味しません。名前や金額をクリックすると、その人のページが開きます。"))));
+      h("p", { class: "src" }, "金額が増えた・減ったこと自体は、良し悪しを意味しません。名前や金額をクリックすると、その人のページが開きます。"))),
+    compareSection());
 }
 
 // ---------- このサイトについて ----------
@@ -1404,7 +1309,7 @@ function parseHash() {
 /** メニューと年度スイッチを、いまの年度・いまのページ・いまの条件を保ったリンクにする */
 function refreshChrome() {
   const { rest, query } = parseHash();
-  const navPath = { home: "", people: "people", find: "find", compare: "compare", trend: "trend", about: "about" };
+  const navPath = { home: "", people: "people", find: "find", trend: "trend", about: "about" };
   document.querySelectorAll(".site-nav a").forEach((a) => {
     a.href = `#/${CUR}/${navPath[a.dataset.nav]}`;
     a.dataset.nav === lastNav ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
@@ -1432,8 +1337,9 @@ function route() {
   const anchor = rest.slice(1);
   if (mm) { view = viewMember(decodeURIComponent(mm[1]), params); nav = "people"; }
   else if (rest === "/find") { view = viewFind(params); nav = "find"; }
-  else if (rest === "/compare") { view = viewCompare(); nav = "compare"; }
   else if (rest === "/trend") { view = viewTrend(); nav = "trend"; }
+  // 以前の「くらべる」ページ。いまは「うつりかわり」のいちばん下にある
+  else if (rest === "/compare") { view = viewTrend(); nav = "trend"; after = () => document.getElementById("compare")?.scrollIntoView({ behavior: "instant" }); }
   else if (rest === "/about") { view = viewAbout(); nav = "about"; if (params.get("s")) after = () => document.getElementById(params.get("s"))?.scrollIntoView({ behavior: "instant" }); }
   else if (HOME_ANCHORS.includes(anchor)) { view = viewHome(); nav = anchor === "people" ? "people" : "home"; after = () => document.getElementById(anchor)?.scrollIntoView({ behavior: "instant" }); }
   else if (rest === "/") view = viewHome();
@@ -1466,7 +1372,11 @@ const syncHeaderHeight = () => document.documentElement.style.setProperty("--hh"
 addEventListener("resize", syncHeaderHeight);
 
 fetch("data/index.json").then((r) => r.json()).then(async (idx) => {
-  const datas = await Promise.all(idx.years.map((y) => fetch("data/" + y.file).then((r) => r.json())));
+  const [datas, photos] = await Promise.all([
+    Promise.all(idx.years.map((y) => fetch("data/" + y.file).then((r) => r.json()))),
+    fetch("data/photos.json").then((r) => (r.ok ? r.json() : null)).catch(() => null), // 写真がなくても動く
+  ]);
+  PHOTOS = photos;
   YEARS = idx.years;
   datas.forEach((d) => { Y[d.meta.year] = prepare(d); });
   ALL = YEARS.flatMap((y) => Y[y.year].S.expenses);
