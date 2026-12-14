@@ -1,0 +1,46 @@
+{
+ "_note": "区の公開ページで、PDFが別の版に差し替えられた報告の記録。before は差し替え前の版（このサイトが以前のせていた数字）、changedRows は会計帳簿で金額が変わった行（領収書等No.で前の版と突き合わせたもの）。scripts/parse.py が member.revision としてサイトのデータに入れる。",
+ "checkedAt": "2026-12-15",
+ "members": {
+  "01": {
+   "name": "公明党",
+   "replacedOn": "2026-12-02",
+   "files": [
+    "r8_01_koumeitou_syuusi.pdf",
+    "r8_01_koumeitou_tyoubo.pdf",
+    "r8_01_koumeitou_ryousyuu1.pdf"
+   ],
+   "before": {
+    "submitted": "2026-06-30",
+    "income": 23040000,
+    "total": 23057222,
+    "remainder": 0,
+    "cats": [
+     794416,
+     14180,
+     82830,
+     981867,
+     13860857,
+     0,
+     1100,
+     4222758,
+     3099214
+    ],
+    "receiptFiles": [
+     "r8_01_koumeitou_ryousyuu1.pdf",
+     "r8_01_koumeitou_ryousyuu2.pdf",
+     "r8_01_koumeitou_ryousyuu3.pdf"
+    ]
+   },
+   "changedRows": [
+    {
+     "no": "615",
+     "date": "2025-08-07",
+     "text": "交通費(視察に伴う宿泊代・タクシー代・電車代他)8/5〜8/7 議員8名 熊本市・福岡市・佐賀市=マンガ学",
+     "before": 772216,
+     "after": 716216
+    }
+   ]
+  }
+ }
+}

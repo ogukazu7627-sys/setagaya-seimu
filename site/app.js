@@ -622,7 +622,9 @@ function originLinks(m, e) {
 /** 文字の読み取りの状況（機械の読みのまま／補正した／原本を見て直した）を区別して示す */
 function readingNote(m, e) {
   const fl = e[E.FLAGS], raw = e[E.RAW], out = [];
-  if (fl.includes("m") && raw) out.push(h("details", { class: "rd" }, h("summary", {}, "原本を見て文字を修正"), "機械の読み取りは「", raw, "」でした。原本の画像を目で確認して直しています。"));
+  if (fl.includes("e")) out.push(h("details", { class: "rd" }, h("summary", {}, "PDFの文字データで補正"), raw ? ["機械の読み取りは「", raw, "」でした。"] : "日付か支出項目の読み取りが違っていました。",
+    "この会計帳簿のPDFには、作成したときの文字データが入っているため、その文字に合わせています。"));
+  else if (fl.includes("m") && raw) out.push(h("details", { class: "rd" }, h("summary", {}, "原本を見て文字を修正"), "機械の読み取りは「", raw, "」でした。原本の画像を目で確認して直しています。"));
   else if (fl.includes("f") && raw) out.push(h("details", { class: "rd" }, h("summary", {}, "表記を補正"), "機械の読み取りは「", raw, "」でした。小さな半角カナなど崩れて読まれやすい語を、原本で確認済みの表記に置きかえています。"));
   const was = e[E.WAS];
   if (was && (was[0] || was[1])) out.push(h("details", { class: "rd" }, h("summary", {}, "欄の外の文字を除去"),
@@ -742,6 +744,30 @@ function memberYears(m) {
       h("p", { class: "tile-note" }, "令和5年度は11か月ぶん（2023年5月〜）のため、年度の合計ではなく1か月あたりの金額でくらべています。"))));
 }
 
+/** 区のページでPDFが別の版に差し替えられた報告について、事実と、前の版との数字の違いだけを示す（理由は推測しない） */
+const ymd = (d) => d.replace(/-/g, "/");
+function revisionNote(m) {
+  const rv = m.revision, b = rv.before;
+  const diffs = [
+    ...ORDER.filter((i) => b.cats[i] !== m.cats[i].amount).map((i) => `${CATS[i].name} ${yen(b.cats[i])} → ${yen(m.cats[i].amount)}`),
+    b.income !== m.income ? `交付された額 ${yen(b.income)} → ${yen(m.income)}` : null,
+    b.total !== m.total ? `支出の合計 ${yen(b.total)} → ${yen(m.total)}` : null,
+    b.remainder !== m.remainder ? `残余 ${yen(b.remainder)} → ${yen(m.remainder)}` : null,
+  ].filter(Boolean);
+  return h("div", { class: "bubble flat revised" },
+    h("p", {}, h("strong", {}, "この報告は、出し直された版にもとづいています。")),
+    h("p", {}, `区のサイトにある収支報告書・会計帳簿・領収書の一部は、${ymd(rv.replacedOn)}に、${m.submitted ? ymd(m.submitted) + "付で" : ""}出し直された版に差し替えられました。`,
+      `このページの数字は差し替え後の版によります。差し替え前の版（${b.submitted ? ymd(b.submitted) + "提出" : "以前の版"}）とくらべた違いは次のとおりです。`),
+    diffs.length ? h("ul", {}, diffs.map((t) => h("li", { class: "num" }, t))) : h("p", {}, "収支報告書の金額に違いはありません。"),
+    rv.changedRows?.length ? [h("p", {}, "会計帳簿で金額が変わった明細（領収書等No.で前の版と突き合わせたもの）："),
+      h("ul", { class: "rows" }, rv.changedRows.map((r) => {
+        const i = m.entries.findIndex((e) => e[E.KIND] === 0 && String(e[E.NO]) === r.no);
+        return h("li", {}, h("span", { class: "num" }, `No.${r.no}（${fmtDate(r.date, "")}） ${yen(r.before)} → ${yen(r.after)}`), " ", r.text,
+          i >= 0 ? [" ", h("a", { href: hrefM(m, m.year, { e: i }) }, "明細の行へ")] : null);
+      }))] : null,
+    h("p", { class: "muted" }, "出し直した理由は、区の公開ページには書かれていません。このサイトも、差し替えに気づくまでは前の版の数字をのせていました。"));
+}
+
 function viewMember(key, params = new URLSearchParams()) {
   const m = M.find((x) => x.key === key);
   if (!m) {
@@ -764,6 +790,7 @@ function viewMember(key, params = new URLSearchParams()) {
     m.kind === "会派" ? h("div", { class: "roster" },
       m.rosterMembers ? h("p", {}, h("strong", {}, "所属議員"), h("span", { class: "faces" }, m.rosterMembers.map((n) => h("span", { class: "face-name" }, face(n, { small: true, alt: "" }), giin(n)))), h("small", {}, `（${rosterNote()}。${yl(m.year)}の当時と同じとは限りません。${m.rosterMembers.length === m.headcount ? "人数は、交付額から求めた人数と合っています" : `交付額から求めた人数は${m.headcount}人で、名簿の人数とは違います`}）`)) : null,
       h("p", {}, "この会派は政務活動費をまとめて受け取り、まとめて報告しています。", h("strong", {}, "議員ごとにいくら使ったかは、公開されている資料からは分かりません。"), "このページの金額は会派全体のもので、ほかの人とくらべるときは1人あたりに直しています。")) : null,
+    m.revision ? revisionNote(m) : null,
     h("div", { class: "quickdocs" }, h("span", {}, "原本PDF"), pdf("収支報告書", m.files.report), pdf("会計帳簿", m.files.ledger),
       m.files.receipts.map((r) => pdf(r.label.replace("その他の証拠書類", ""), r.file)),
       h("button", { class: "linkish", type: "button", onclick: () => document.getElementById("m-docs")?.scrollIntoView() }, "読み取りの確認状況")),
@@ -904,7 +931,10 @@ function viewMember(key, params = new URLSearchParams()) {
         m.files.receipts.map((r) => docLink(r.label, r.file, [r.pages ? `${r.pages}ページ` : "PDF", r.bytes ? `約${Math.max(1, Math.round(r.bytes / 1048576))}MB` : ""].filter(Boolean).join("・"))),
         m.files.receipts.length ? null : h("div", { class: "doc", style: { borderStyle: "dashed" } }, h("span", {}, h("b", {}, "領収書その他の証拠書類"), h("small", {}, "区のページでは「-」（掲載なし）")))),
       verify,
-      h("div", { class: "tile-note" }, h("strong", {}, "文字の読み取り（会計帳簿）："),
+      m.check.pdfText ? h("div", { class: "tile-note" }, h("strong", {}, "文字の読み取り（会計帳簿）："),
+        `この会計帳簿のPDFはスキャン画像ではなく、作成したときの文字データが入っています。機械で読み取った明細${nf.format(m.entries.length)}行を、文字データと1行ずつ照合しました（金額・残高・領収書等No.はすべて一致）。`,
+        `日付・支出項目・内容が読み取りと違っていた${m.entries.filter((e) => e[E.FLAGS].includes("e")).length}行は、文字データのとおりにして印を付け、機械が読み取ったままの文字も確認できるようにしています。`)
+      : h("div", { class: "tile-note" }, h("strong", {}, "文字の読み取り（会計帳簿）："),
         `明細${nf.format(m.entries.length)}行のうち、原本を目で見て直した行が${nM}行、崩れやすい語の表記を補正した行が${nF}行、罫線など欄の外の文字を除いた行が${nN}行、領収書等No.を前後から推定した行が${nK}行、読み取りに不安が残る行が${nT}行あります。それぞれの行に印を付け、手を加えた行では機械が読み取ったままの文字も確認できます。印のない行は機械の読み取りのままです。`),
       m.cats.every((c) => c.checked) ? h("div", { class: "tile-note" }, h("strong", {}, "文字の読み取り（収支報告書の備考）："),
         `9項目すべてを原本の画像と目で照合しました${D.meta.reportNotesCheckedAt ? `（${D.meta.reportNotesCheckedAt}）` : ""}。`,
@@ -1226,7 +1256,9 @@ function viewAbout() {
         YEARS.map((y) => h("li", {}, a(Y[y.year].D.meta.sourcePage, `政務活動費収支報告（${y.label}分）`), `｜世田谷区議会。対象期間は${Y[y.year].D.meta.period}。`)),
         h("li", {}, "いずれも、収支報告書・会計帳簿・領収書その他の証拠書類が、会派・議員ごとにPDFで公開されています。"),
         h("li", {}, a(D.meta.ordinanceUrl, "世田谷区政務活動費の交付に関する条例"), "、", a(D.meta.overviewUrl, "政務活動費の概要"), "｜制度の説明と支出項目の定義。"),
-        h("li", {}, `資料の確認日：${D.meta.sourceCheckedAt}`)),
+        h("li", {}, `資料の確認日：${D.meta.sourceCheckedAt}`),
+        YEARS.some((y) => Y[y.year].M.some((m) => m.revision)) ? h("li", {}, "公開のあとで、区のサイトのPDFが出し直された版に差し替えられた報告があります。このサイトは差し替え後の版によります（前の版との違いは、それぞれのページに表示）：",
+          YEARS.flatMap((y) => Y[y.year].M.filter((m) => m.revision).map((m) => [" ", h("a", { href: hrefM(m) }, `${y.label}・${m.disp}`), `（${m.submitted ? ymd(m.submitted) + "付。" : ""}区のサイトでは${ymd(m.revision.replacedOn)}に差し替え）`]))) : null),
       h("h2", {}, "データの作り方"),
       h("ol", {},
         h("li", {}, `${YEARS.length}年度ぶん・のべ${nReports}件の報告について、収支報告書と会計帳簿のPDFを取得。いずれもスキャン画像のため、文字認識（OCR）で読み取りました。`),
@@ -1255,7 +1287,7 @@ function viewAbout() {
         }),
         h("li", {}, "原本の会計帳簿に、表示されている金額の足し引きと残高が1〜2円合わない行があります。按分計算の端数処理によるものとみられます（推測）。これは読み取りの誤りではないため直さず、「原本に端数ずれ」と表示しています。"),
         h("li", {}, "「内容」やメモ欄の文字には、読み取りの誤りが残っている場合があります。日付が読み取りにくい行は、前後の並びから推定し「日付は推定」と表示しています。"),
-        h("li", {}, "機械が読み取った文字に手を加えた行は、手の加え方を区別して示しています。「原本を見て文字を修正」は原本の画像を目で確認した行、「表記を補正」は崩れやすい語（半角カナなど）を原本で確認済みの表記に置きかえた行、「欄の外の文字を除去」は表の罫線やとなりの欄の文字（例：「m 請願・陳情」の m）を除いた行、「No.は前後から推定」は領収書等No.を前後の行の番号から当てはめた行です。いずれも、機械が読み取ったままの文字を行の中で確認できます。"),
+        h("li", {}, "機械が読み取った文字に手を加えた行は、手の加え方を区別して示しています。「原本を見て文字を修正」は原本の画像を目で確認した行、「表記を補正」は崩れやすい語（半角カナなど）を原本で確認済みの表記に置きかえた行、「欄の外の文字を除去」は表の罫線やとなりの欄の文字（例：「m 請願・陳情」の m）を除いた行、「No.は前後から推定」は領収書等No.を前後の行の番号から当てはめた行、「PDFの文字データで補正」は、作成したときの文字データが入っているPDF（スキャンではないもの）で、文字データに合わせた行です。いずれも、機械が読み取ったままの文字を行の中で確認できます。"),
         h("li", {}, "読み違いとみられる形（記号がまじる、先頭の文字が欠けている、など）が残っている行は、言葉を推測で書きかえず、「文字の読み取りに不安あり」と表示して会計帳簿の該当ページへ案内しています。"),
         h("li", {}, reportNotesLine())),
       h("h2", { id: "receipts" }, "領収書のページについて"),

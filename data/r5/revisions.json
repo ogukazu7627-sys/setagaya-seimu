@@ -1,0 +1,54 @@
+{
+ "_note": "区の公開ページで、PDFが別の版に差し替えられた報告の記録。before は差し替え前の版（このサイトが以前のせていた数字）、changedRows は会計帳簿で金額が変わった行（領収書等No.で前の版と突き合わせたもの）。scripts/parse.py が member.revision としてサイトのデータに入れる。",
+ "checkedAt": "2026-12-15",
+ "members": {
+  "01": {
+   "name": "公明党",
+   "replacedOn": "2026-12-02",
+   "files": [
+    "r6_01_koumeitou_syuusi.pdf",
+    "r6_01_koumeitou_tyoubo.pdf",
+    "r6_01_koumeitou_ryousyuu1.pdf",
+    "r6_01_koumeitou_ryousyuu3.pdf"
+   ],
+   "before": {
+    "submitted": "2024-06-21",
+    "income": 21120000,
+    "total": 20905922,
+    "remainder": 214078,
+    "cats": [
+     986980,
+     7400,
+     96580,
+     875418,
+     12985432,
+     0,
+     9940,
+     2799094,
+     3145078
+    ],
+    "receiptFiles": [
+     "r6_01_koumeitou_ryousyuu1.pdf",
+     "r6_01_koumeitou_ryousyuu2.pdf",
+     "r6_01_koumeitou_ryousyuu3_1.pdf"
+    ]
+   },
+   "changedRows": [
+    {
+     "no": "492",
+     "date": "2023-08-09",
+     "text": "視察に伴う宿泊・交通費(議員8名)8/7〜8/9 札幌市・青森市「子どもの放課後への支援・障害者の自立支援」",
+     "before": 899680,
+     "after": 846170
+    },
+    {
+     "no": "1307",
+     "date": "2024-02-02",
+     "text": "視察に伴う交通費(議員4名)熱海市:空き家対策について",
+     "before": 39630,
+     "after": 34400
+    }
+   ]
+  }
+ }
+}

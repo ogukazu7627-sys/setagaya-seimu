@@ -1062,6 +1062,85 @@ def load_members():
     return members
 
 
+PDF_NUM = r"-?[\d,]+"
+
+
+def pdf_text_rows(fname):
+    """会計帳簿のPDFに正確な文字データが入っている場合（スキャンではなく、表計算ソフトから作られたPDF）、
+    data/<年度>/pdftext/<名前>.json（scripts/pdftext.swift で書き出す）から行を組み立てる。無ければ None。
+    1行は {no, m, d, cat, theme, text, amount, bal, income}。内容欄の折り返しは空白なしでつなぐ。"""
+    p = data_dir("pdftext", fname.replace(".pdf", ".json"))
+    if not os.path.exists(p):
+        return None
+    clean = lambda t: re.sub(r"\s+", " ", unicodedata.normalize("NFKC", t).replace("~", "〜")).strip()
+    out = []
+    for pg in json.load(open(p, encoding="utf-8"))["pages"]:
+        buf, started = [], False
+        for line in pg["text"].split("\n"):
+            s = line.strip()
+            if not started:  # 見出しの行を飛ばす
+                if not re.match(r"^(\d+ )?\d{1,2} \d{1,2} ", s):
+                    continue
+                started = True
+            if re.fullmatch(r"\d+", s) and not buf:  # ページ番号
+                continue
+            buf.append(s)
+            if not re.search(rf"(?:^| ){PDF_NUM} {PDF_NUM}$", s):
+                continue
+            rec, buf = "\x01".join(buf), []
+            mm = re.match(rf"^(?:(\d+) )?(\d{{1,2}}) (\d{{1,2}}) (.*) ({PDF_NUM}) ({PDF_NUM})$", rec, re.S)
+            no, mo, dy, body, amt, bal = mm.groups()
+            cat, theme, text = None, "", body
+            for c in CATS:  # 支出項目（「事 務 費」のように字のあいだに空白があることがある）
+                cm = re.search(r"[\s\x01]*".join(map(re.escape, c)) + r"(?=[\s\x01]|$)", body)
+                if cm:
+                    cat, theme, text = c, body[:cm.start()], body[cm.end():]
+                    break
+            join = lambda t: re.sub(r" ?\x01 ?", "", t).strip()
+            out.append({"no": no or "", "m": int(mo), "d": int(dy), "cat": cat, "theme": clean(join(theme)), "text": clean(join(text)),
+                        "amount": int(amt.replace(",", "")), "bal": int(bal.replace(",", "")),
+                        "income": cat is None and "受け入れ" in body})
+    return out
+
+
+def apply_pdf_text(led, fname):
+    """PDFの文字データがあれば、OCRで組み立てた行と1行ずつ突き合わせ、日付・支出項目・内容・メモ欄を文字データに合わせる。
+    行数・金額・残高・No. がすべて一致したときだけ使う（どこかが合わなければ何もしない）。使ったら True。"""
+    rows = pdf_text_rows(fname)
+    if rows is None:
+        return False
+    bal = 0
+    for r in rows:  # 文字データ自身の検算
+        bal += r["amount"] if r["income"] else -r["amount"]
+        if bal != r["bal"]:
+            print(f"!! {fname}: PDFの文字データの残高が合いません（{r}）。文字データは使いません。")
+            return False
+    ok = len(rows) == len(led) and all(
+        r["amount"] == e["amount"] and r["bal"] == e["bal"] and r["income"] == (e["kind"] == "income")
+        and (r["income"] or r["no"] == str(e["no"])) for r, e in zip(rows, led))
+    if not ok:
+        print(f"!! {fname}: PDFの文字データとOCRの行が合いません（{len(rows)}行 / {len(led)}行）。文字データは使いません。")
+        return False
+    ad = cfg()["ad"]
+    for r, e in zip(rows, led):
+        if r["income"]:
+            continue
+        date = f"{ad + (1 if r['m'] in (1, 2, 3) else 0)}-{r['m']:02d}-{r['d']:02d}"
+        changed = date != e["date"] or r["cat"] != e["cat"] or r["text"] != e["text"]
+        if r["text"] != e["text"]:
+            e["raw"] = e.get("raw") or e["text"]  # OCRの読みも残す
+        e["date"], e["cat"], e["text"], e["theme"] = date, r["cat"], r["text"], r["theme"]
+        for k in ("themeRaw", "edgeRaw", "noRaw"):  # 文字データで確かめられたので、OCRの補正の記録は外す
+            e.pop(k, None)
+        # 読み取りの不安・推定の印は、文字データで確かめられたので外す
+        e["flags"] = [f for f in e["flags"] if f not in ("text_uncertain", "phrase_fixed", "edge_noise", "no_inferred", "category_missing",
+                                                         "category_inferred", "date_missing", "day_unknown", "date_uncertain",
+                                                         "amount_from_balance", "balance_recomputed", "unverified")]
+        if changed:
+            e["flags"].append("pdf_text")
+    return True
+
+
 def main():
     members = load_members()
     overrides_path = data_dir("overrides.json")
@@ -1075,6 +1154,9 @@ def main():
         if ocr_empty:
             print(f"!! {m['id']} {m['name']}: OCR結果が空です。OCRをやり直してください。")
         ov = overrides.get(m["id"], {})
+        pdf_ok = m["pdfText"] = apply_pdf_text(led, m["files"]["ledger"])
+        if pdf_ok:
+            print(f"   {m['id']} {m['name']}: 会計帳簿はPDFの文字データで照合しました（目で見て直した記録は使いません）")
         for k, v in ov.get("report", {}).items():
             if k == "cats":
                 rep["cats"].update(v)
@@ -1082,12 +1164,24 @@ def main():
                 rep[k] = v
         if "report" in ov:
             rep["sum_ok"] = sum(v or 0 for v in rep["cats"].values()) == rep["total"]
-        for e in led:
+        for e in ([] if pdf_ok else led):
             fix = ov.get("text", {}).get(str(e["bal"]))
             if fix is not None and e["kind"] == "expense":
                 e["raw"] = e.get("raw") or e["text"]  # 直す前の読みも残す
                 e["text"] = fix
                 e["flags"] = [f for f in e["flags"] if f != "text_uncertain"] + ["manual_fix"]
+            # 日付を読み違えた行を、原本の画像で確かめた日付にする（キーは同じく「残」の金額）
+            dfix = ov.get("date", {}).get(str(e["bal"]))
+            if dfix is not None:
+                assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", dfix), dfix
+                e["date"] = dfix
+                e["flags"] = [f for f in e["flags"] if f not in ("date_missing", "day_unknown", "date_uncertain")] + (["manual_fix"] if "manual_fix" not in e["flags"] else [])
+            # 支出項目の欄が読めなかった行を、原本の画像で確かめた項目にする（キーは同じく「残」の金額）
+            cfix = ov.get("cat", {}).get(str(e["bal"]))
+            if cfix is not None and e["kind"] == "expense":
+                assert cfix in CATS, cfix
+                e["cat"] = cfix
+                e["flags"] = [f for f in e["flags"] if f not in ("category_missing", "category_inferred")] + (["manual_fix"] if "manual_fix" not in e["flags"] else [])
 
         ledger_by_cat = Counter()
         income = 0
@@ -1208,7 +1302,7 @@ CAT_PLAIN = {
 FLAG_CODE = {"source_rounding": "r", "amount_from_balance": "b", "balance_recomputed": "b",
              "unverified": "u", "date_uncertain": "d", "day_unknown": "y", "date_missing": "x",
              "category_inferred": "c", "manual_fix": "m", "text_uncertain": "t", "phrase_fixed": "f",
-             "edge_noise": "n", "no_inferred": "k"}
+             "edge_noise": "n", "no_inferred": "k", "pdf_text": "e"}
 
 ROMA = [("kya", "きゃ"), ("kyu", "きゅ"), ("kyo", "きょ"), ("sha", "しゃ"), ("shu", "しゅ"), ("sho", "しょ"),
         ("sya", "しゃ"), ("syu", "しゅ"), ("syo", "しょ"), ("cha", "ちゃ"), ("chu", "ちゅ"), ("cho", "ちょ"),
@@ -1283,6 +1377,10 @@ def export(summary):
             out["remark"] = remark
         return out
 
+    # 区のページでPDFが別の版に差し替えられた報告（差し替え前の数字を残し、画面で知らせる）
+    rv_path = data_dir("revisions.json")
+    revisions = json.load(open(rv_path, encoding="utf-8")).get("members", {}) if os.path.exists(rv_path) else {}
+
     members = []
     for m, cc, _ in summary:
         rep, chk = m["report"], m["checks"]
@@ -1338,8 +1436,10 @@ def export(summary):
                 "totalFixed": rep.get("totalFixed", False), "incomeFixed": rep.get("incomeFixed", False),
                 **({"remainderRead": rep["remainderRead"]} if "remainderRead" in rep else {}),
                 "note": m.get("note"),
+                **({"pdfText": True} if m.get("pdfText") else {}),
             },
             "entries": entries,
+            **({"revision": {k: v for k, v in revisions[m["id"]].items() if k != "name"}} if m["id"] in revisions else {}),
         })
     c = cfg()
     months = []
@@ -1355,7 +1455,7 @@ def export(summary):
             "sourcePage": source_page(), "docBase": doc_base(),
             "ordinanceUrl": "https://www.city.setagaya.lg.jp/02030/9880.html",
             "overviewUrl": "https://www.city.setagaya.lg.jp/02030/9879.html",
-            "sourceCheckedAt": "2026-10-02",
+            "sourceCheckedAt": "2026-12-15",
             **({"reportNotesCheckedAt": rn["checkedAt"]} if rn.get("checkedAt") else {}),
             "categories": [{"name": c2, "plain": CAT_PLAIN[c2], "desc": CAT_DESC[c2]} for c2 in CATS],
         },
