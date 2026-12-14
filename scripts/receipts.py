@@ -67,6 +67,10 @@ def page_clues(page, fy):
         m = LABEL_RE.fullmatch(raw.strip())
         if m and "," not in raw and int(m.group(2)):
             (labels_z if m.group(1) else labels).add(int(m.group(2)))
+        # 手書きの番号の「1」が斜線に読まれることがある（「1513」→「15/3」）。数字が3つだけのときに限り、斜線を1として番号の候補にする
+        m = re.fullmatch(r"(\d{1,2})\s*/\s*(\d{1,2})", raw.strip())
+        if m and len(m.group(1) + m.group(2)) == 3:
+            labels.add(int(m.group(1) + "1" + m.group(2)))
         # 日付を先に取り出す（年のない日付は、その年度の日付として読む）
         own, used = [], []
         for rx, conv in ((D_FULL, lambda g: (int(g[0]), int(g[1]), int(g[2]))),
@@ -187,7 +191,7 @@ def date_gap(row, pg):
 NEAR_DATES, NEAR_RADIUS = 2, 0.3
 
 
-def same_receipt_date(row, pg, values):
+def same_receipt_date(row, pg, values, tol=1):
     """金額と同じ領収書の中に書かれた日付が、帳簿の日付と1日以内で合うか。
     1ページに何枚も領収書が貼ってあったり、明細が何行も並んでいたりするので、ページのどこかに日付があるだけでは足りない。
       ・見出しに支払日がある明細のページ … 見出しの支払日（各行の利用日は見ない）
@@ -195,7 +199,7 @@ def same_receipt_date(row, pg, values):
       ・それ以外の金額 … すぐ近く（近いほうから2つ、ページの3割以内）か、同じ高さに書かれた日付"""
     if row["date"] is None or not pg["date_pos"]:
         return False
-    ok = lambda d: abs((d - row["date"]).days) <= 1
+    ok = lambda d: abs((d - row["date"]).days) <= tol
     if pg["statement"]:
         return any(ok(d) for d in pg["statement"])  # 明細のページ: 見出しの支払日と合うか
     if len(pg["dates"]) <= 2:
@@ -239,7 +243,8 @@ def clues_for(rows, pages, labels):
             if gap is not None:
                 if a and gap <= 1:
                     local = same_receipt_date(row, pg, src)
-                    a *= 2.0 if local else 1.4         # 帳簿の日付が推定でも、金額と日付がそろって合うなら手がかりになる
+                    # 帳簿の日付が推定でも、金額と日付がそろって合うなら手がかりになる。同じ領収書の日付が1日ずれより同じ日のほうを少し重く
+                    a *= (2.2 if same_receipt_date(row, pg, src, tol=0) else 2.0) if local else 1.4
                 elif a and row["date_ok"]:
                     a *= 1.0 if gap <= 35 else 0.6 if gap <= 62 else 0.15
                 elif not a and gap <= 1 and row["date_ok"]:

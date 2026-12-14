@@ -7,3 +7,4 @@ data/*/raw/receipts/
 .env
 .env.*
 .DS_Store
+data/*/pdftext/

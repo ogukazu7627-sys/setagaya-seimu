@@ -1,4 +1,4 @@
-公明党|収支報告書=r6_01_koumeitou_syuusi.pdf|会計帳簿=r6_01_koumeitou_tyoubo.pdf|領収書その他の証拠書類1=r6_01_koumeitou_ryousyuu1.pdf|領収書その他の証拠書類2=r6_01_koumeitou_ryousyuu2.pdf|領収書その他の証拠書類3=r6_01_koumeitou_ryousyuu3_1.pdf
+公明党|収支報告書=r6_01_koumeitou_syuusi.pdf|会計帳簿=r6_01_koumeitou_tyoubo.pdf|領収書その他の証拠書類1=r6_01_koumeitou_ryousyuu1.pdf|領収書その他の証拠書類2=r6_01_koumeitou_ryousyuu2.pdf|領収書その他の証拠書類3=r6_01_koumeitou_ryousyuu3.pdf
 日本共産党|収支報告書=r6_02_kyousanntou_syuusi.pdf|会計帳簿=r6_02_kyousanntou_tyoubo.pdf|領収書その他の証拠書類=r6_02_kyousanntou_ryousyuu.pdf
 生活者ネットワーク|収支報告書=r6_03_seikatusya_syuusi.pdf|会計帳簿=r6_03_seikatusya_tyoubo.pdf|領収書その他の証拠書類=r6_03_seikatsusya_ryousyuu.pdf
 青空 こうじ|収支報告書=r6_04_aozorakouzi_syuusi.pdf|会計帳簿=r6_04_aozorakouji_tyoubo.pdf|領収書その他の証拠書類=r6_04_aozorakouji_ryousyuu.pdf

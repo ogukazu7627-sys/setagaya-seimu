@@ -684,3 +684,12 @@ html.opening-leave .opening-screen { transform: translateY(-100%); }
 
 /* 名前のうしろの「議員」（大きな見出しでは、名前より小さく添える） */
 h1 .hon { font-size: 0.5em; font-weight: 800; margin-left: 0.35em; letter-spacing: 0.04em; }
+
+/* 区のサイトでPDFが出し直された版に差し替えられた報告のお知らせ */
+.bubble.revised { margin-top: 16px; font-size: 14px; line-height: 1.75; }
+.bubble.revised p + p, .bubble.revised p + ul, .bubble.revised ul + p { margin-top: 6px; }
+.bubble.revised ul { padding-left: 1.3em; }
+.bubble.revised li { font-weight: 700; }
+.bubble.revised .muted { font-size: 13px; }
+.bubble.revised ul.rows li { font-weight: 600; }
+.bubble.revised ul.rows .num { font-weight: 800; }

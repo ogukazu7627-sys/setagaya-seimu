@@ -1,0 +1,54 @@
+{
+ "_note": "区の公開ページで、PDFが別の版に差し替えられた報告の記録。before は差し替え前の版（このサイトが以前のせていた数字）、changedRows は会計帳簿で金額が変わった行（領収書等No.で前の版と突き合わせたもの）。scripts/parse.py が member.revision としてサイトのデータに入れる。",
+ "checkedAt": "2026-12-15",
+ "members": {
+  "01": {
+   "name": "公明党",
+   "replacedOn": "2026-12-02",
+   "files": [
+    "r7_01_koumeitou_syuusi.pdf",
+    "r7_01_koumeitou_tyoubo.pdf",
+    "r7_01_koumeitou_ryousyuu2.pdf",
+    "r7_01_koumeitou_ryousyuu3.pdf"
+   ],
+   "before": {
+    "submitted": "2025-07-07",
+    "income": 23040000,
+    "total": 23082224,
+    "remainder": 0,
+    "cats": [
+     1075722,
+     0,
+     106700,
+     982237,
+     13672062,
+     0,
+     1220,
+     3862234,
+     3382049
+    ],
+    "receiptFiles": [
+     "r7_01_koumeitou_ryousyuu1.pdf",
+     "r7_01_koumeitou_ryousyuu2.pdf",
+     "r7_01_koumeitou_ryousyuu3.pdf"
+    ]
+   },
+   "changedRows": [
+    {
+     "no": "659",
+     "date": "2024-08-07",
+     "text": "視察に伴う宿泊費・交通費)議員7名 8/5〜8/7広島市・岡山市・倉敷市・今治市「学校における平和教育・防災について」",
+     "before": 761060,
+     "after": 703890
+    },
+    {
+     "no": "1372",
+     "date": "2025-01-14",
+     "text": "視察に伴う宿泊費・交通費)議員6名1/29〜1/30南相馬市・郡山市「新たな公共交通システムの実用性について」",
+     "before": 274132,
+     "after": 256885
+    }
+   ]
+  }
+ }
+}
